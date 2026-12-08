@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#05080c" />
+<title>셀카 탁구</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{
+    margin:0;height:100%;background:#05080c;overflow:hidden;color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none;
+  }
+  #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;
+    transform:scaleX(-1);filter:brightness(.7) saturate(1.05)}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #dbg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+  #hud{position:fixed;inset:0;z-index:5;pointer-events:none;display:flex;flex-direction:column;
+    align-items:center;gap:10px;padding:max(14px,env(safe-area-inset-top)) 14px 14px}
+  #score{display:flex;gap:14px;align-items:center;font-weight:800;font-size:22px}
+  .pill{min-width:52px;text-align:center;padding:6px 12px;border-radius:14px;
+    background:rgba(0,0,0,.42);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+  #me{color:#4ff0c0}
+  #ai{color:#7fa8ff}
+  #msg{font-size:13px;padding:7px 15px;border-radius:999px;background:rgba(0,0,0,.42);
+    backdrop-filter:blur(8px);opacity:0;transition:opacity .2s}
+  #msg.on{opacity:1}
+  #dbgInfo{font-size:12px;line-height:1.4;max-width:92vw;text-align:center;
+    padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.5);opacity:.95}
+  #tools{pointer-events:auto;display:flex;gap:8px}
+  #pose{border:0;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:800;
+    color:#c6ecff;background:rgba(0,0,0,.5);backdrop-filter:blur(8px)}
+  #pose.off{opacity:.45}
+  #start{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:16px;padding:30px;text-align:center;
+    background:radial-gradient(120% 80% at 50% 25%,#14324a 0%,#05080c 65%)}
+  #start.away{display:none}
+  #start h1{margin:0;font-size:27px}
+  #start p{margin:0;max-width:330px;font-size:14px;line-height:1.6;opacity:.82}
+  #start button{margin-top:6px;border:0;border-radius:999px;padding:15px 40px;
+    font-size:17px;font-weight:800;background:#2ee6b0;color:#04231b;
+    box-shadow:0 12px 30px rgba(46,230,176,.35)}
+  #start button:disabled{opacity:.6}
+  #start .fine{font-size:11.5px;opacity:.5;line-height:1.6}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+<canvas id="dbg"></canvas>
+
+<div id="hud">
+  <div id="score">
+    <div class="pill" id="me">0</div>
+    <div style="opacity:.45">:</div>
+    <div class="pill" id="ai">0</div>
+  </div>
+  <div id="msg"></div>
+  <div id="dbgInfo">자세 인식 준비 중…</div>
+  <div id="tools"><button id="pose">🕸 자세 보기 ON</button></div>
+</div>
+
+<div id="start">
+  <h1>🏓 셀카 탁구</h1>
+  <p>셀카 카메라로 <b>내 팔</b>을 인식해요. 팔을 좌우로 크게 휘두르면 공이 날아갑니다. 화면에 내 모습이 그대로 보여요.</p>
+  <button id="go">시작하기</button>
+  <div class="fine">카메라 권한을 허용해 주세요<br>밝은 곳에서 상반신이 나오게 서면 잘 인식돼요<br>득점한 사람이 다음 공을 서브해요</div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ══════════════════ DOM ══════════════════ */
+const video   = document.getElementById('cam');
+const canvas  = document.getElementById('gl');
+const elMe    = document.getElementById('me');
+const elAi    = document.getElementById('ai');
+const elMsg   = document.getElementById('msg');
+const infoEl  = document.getElementById('dbgInfo');
+const poseBtn = document.getElementById('pose');
+const startEl = document.getElementById('start');
+const goBtn   = document.getElementById('go');
+
+const clamp = THREE.MathUtils.clamp;
+const rnd   = (a, b) => a + Math.random() * (b - a);
+
+/* ══════════════════ 상수 ══════════════════ */
+const PLAYER_Z = 1.20;            // 내 라켓이 떠 있는 깊이
+const AI_Z     = -1.55;           // 상대 라켓 깊이
+const TABLE    = { w: 1.525, l: 2.74, top: 0.76, net: 0.1525 };
+const BALL_R   = 0.042;
+const GRAV     = 9.2;
+const REST     = 0.72;
+
+/* ══════════════════ 렌더러 / 카메라 ══════════════════ */
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 60);
+
+function placeCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  // 세로 화면에서는 가로 화각이 좁아지므로 세로 FOV를 넓혀서 보정
+  const fov = aspect < 1
+    ? Math.min(88, THREE.MathUtils.radToDeg(
+        2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(24)) / aspect)))
+    : 58;
+  camera.fov    = fov;
+  camera.aspect = aspect;
+  camera.position.set(0, 1.50, 2.60);
+  camera.lookAt(0, 0.90, -0.70);
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+placeCamera();
+addEventListener('resize', placeCamera);
+
+/* ══════════════════ 조명 ══════════════════ */
+scene.add(new THREE.HemisphereLight(0xffffff, 0x24303c, 1.7));
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+keyLight.position.set(1.2, 3.4, 1.6);
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x9fd8ff, 0.8);
+rimLight.position.set(-2, 1.6, -2.2);
+scene.add(rimLight);
+
+/* ══════════════════ 탁구대 ══════════════════ */
+const table = new THREE.Group();
+scene.add(table);
+
+const feltMat = new THREE.MeshStandardMaterial({ color: 0x16684a, roughness: 0.92, metalness: 0.04 });
+const railMat = new THREE.MeshStandardMaterial({ color: 0xf4fffb, roughness: 0.45, emissive: 0x16332b });
+const sideMat = new THREE.MeshStandardMaterial({ color: 0x0a3a29, roughness: 1 });
+
+const surface = new THREE.Mesh(new THREE.BoxGeometry(TABLE.w, 0.06, TABLE.l), feltMat);
+surface.position.y = TABLE.top - 0.03;
+table.add(surface);
+
+const apron = new THREE.Mesh(new THREE.BoxGeometry(TABLE.w + 0.03, 0.11, TABLE.l + 0.03), sideMat);
+apron.position.y = TABLE.top - 0.09;
+table.add(apron);
+
+function rail(w, l, x, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.005, l), railMat);
+  m.position.set(x, TABLE.top + 0.003, z);
+  table.add(m);
+}
+rail(TABLE.w, 0.026,  0,  TABLE.l / 2 - 0.013);
+rail(TABLE.w, 0.026,  0, -TABLE.l / 2 + 0.013);
+rail(0.026, TABLE.l,  TABLE.w / 2 - 0.013, 0);
+rail(0.026, TABLE.l, -TABLE.w / 2 + 0.013, 0);
+rail(0.026, TABLE.l,  0, 0);
+
+/* ══════════════════ 네트 ══════════════════ */
+const net = new THREE.Mesh(
+  new THREE.PlaneGeometry(TABLE.w + 0.14, TABLE.net),
+  new THREE.MeshStandardMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.28,
+    side: THREE.DoubleSide, depthWrite: false
+  })
+);
+net.position.set(0, TABLE.top + TABLE.net / 2, 0);
+table.add(net);
+
+const netTape = new THREE.Mesh(
+  new THREE.BoxGeometry(TABLE.w + 0.14, 0.015, 0.015),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 })
+);
+netTape.position.set(0, TABLE.top + TABLE.net, 0);
+table.add(netTape);
+
+/* ══════════════════ 공 / 라켓 ══════════════════ */
+const ballMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(BALL_R, 24, 18),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.35 })
+);
+scene.add(ballMesh);
+
+function makePaddle(rubber) {
+  const g = new THREE.Group();
+
+  const blade = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.105, 0.105, 0.016, 36),
+    new THREE.MeshStandardMaterial({ color: rubber, roughness: 0.65, metalness: 0.05 })
+  );
+  blade.rotation.x = Math.PI / 2;   // 원판이 카메라를 향하도록
+  g.add(blade);
+
+  const handle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.034, 0.13, 0.022),
+    new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.95 })
+  );
+  handle.position.y = -0.14;
+  g.add(handle);
+
+  return g;
+}
+const playerPaddle = makePaddle(0xe8453c);
+scene.add(playerPaddle);
+
+const aiPaddle = makePaddle(0x3f7bff);
+scene.add(aiPaddle);
+
+/* ══════════════════ 상태 ══════════════════ */
+const state = { me: 0, ai: 0, running: false, lastHit: 'ai', server: 'ai' };
+
+const ball = {
+  p: new THREE.Vector3(0, 1.10, AI_Z),
+  v: new THREE.Vector3(0, 1.2, 3.6),
+  live: false,
+  bounceAi: 0,   // 이번 랠리에서 상대 코트에 튄 횟수
+  bounceMe: 0    // 이번 랠리에서 내 코트에 튄 횟수
+};
+
+const handTarget = new THREE.Vector3(0, 0.95, PLAYER_Z);
+const paddlePos  = handTarget.clone();
+const paddleVel  = new THREE.Vector3();
+const swingVel   = new THREE.Vector3();
+const lastPaddle = new THREE.Vector3().copy(paddlePos);
+
+const aiPos    = new THREE.Vector3(0, 0.95, AI_Z);
+const aiTarget = aiPos.clone();
+
+const tmpPrev  = new THREE.Vector3();
+let serveTimer = 0;      // 서브까지 남은 시간
+let serveWait  = false;  // 내 서브 대기 중 (공을 라켓 앞에 띄워 둠)
+let serveWaitT = 0;      // 내 서브 대기 경과 시간
+let msgTimer   = 0;
+
+/* ══════════════════ 화면 → 3D 좌표 ══════════════════ */
+const raycaster = new THREE.Raycaster();
+const hitPlane  = new THREE.Plane(new THREE.Vector3(0, 0, 1), -PLAYER_Z); // z = PLAYER_Z
+const ndc       = new THREE.Vector2();
+const hitPoint  = new THREE.Vector3();
+
+function screenToWorld(nx, ny) {
+  ndc.set(nx * 2 - 1, -(ny * 2 - 1));
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.ray.intersectPlane(hitPlane, hitPoint) ? hitPoint : null;
+}
+
+/* ══════════════════ 자세 인식 (옷 입어도 되게) ══════════════════ */
+const MODEL_URL = {
+  lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+  full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'
+};
+
+let landmarker    = null;
+let modelLabel    = '준비 중';
+let poseReady     = false;
+let lastVideoTime = -1;
+let handSeenAt    = 0;      // 라켓 조종점을 마지막으로 찾은 시각
+let poseSeenAt    = 0;      // 자세 자체를 마지막으로 찾은 시각
+let poseLM        = null;   // 디버그용 랜드마크 33개
+let posePick      = null;   // 지금 라켓을 움직이는 점
+
+async function initVision() {
+  const { FilesetResolver, PoseLandmarker } =
+    await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+
+  const fileset = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+  );
+
+  const build = (model, delegate) => PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_URL[model], delegate },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.35,   // 옷/조명 때문에 놓치는 일을 줄임
+    minPosePresenceConfidence: 0.35,
+    minTrackingConfidence: 0.35
+  });
+
+  // 경량+GPU 우선(가장 잘 뜸) → 경량 CPU → 정밀 GPU → 정밀 CPU
+  const tries = [['lite', 'GPU'], ['lite', 'CPU'], ['full', 'GPU'], ['full', 'CPU']];
+  for (const [m, d] of tries) {
+    try {
+      landmarker = await build(m, d);
+      modelLabel = (m === 'lite' ? '경량' : '정밀') + '/' + d;
+      poseReady  = true;
+      return;
+    } catch (err) {
+      console.warn('자세 모델 실패:', m, d, err);
+    }
+  }
+  throw new Error('자세 모델을 열지 못했습니다');
+}
+
+/*
+  라켓을 움직일 점을 고른다.
+  1) 손목이 보이면 손목
+  2) 손목이 가려졌으면 팔꿈치에서 팔 방향으로 연장한 점(소매/가림 대응)
+  3) 그것도 없으면 어깨
+*/
+function armPoint(lm) {
+  const vis = p => (p ? (p.visibility ?? 1) : -1);
+  const sides = [
+    { w: lm[16], e: lm[14], s: lm[12], name: '오른팔' },
+    { w: lm[15], e: lm[13], s: lm[11], name: '왼팔' }
+  ];
+
+  let best = null;
+  const better = cand => !best || cand.score > best.score;
+
+  for (const side of sides) {
+    if (vis(side.w) > 0.25) {
+      const cand = { x: side.w.x, y: side.w.y, name: side.name + ' 손목', score: vis(side.w) };
+      if (better(cand)) best = cand;
+    }
+  }
+  if (!best) {
+    for (const side of sides) {
+      if (vis(side.e) > 0.25 && side.s) {
+        const cand = {
+          x: side.e.x + (side.e.x - side.s.x) * 0.55,
+          y: side.e.y + (side.e.y - side.s.y) * 0.55,
+          name: side.name + ' 팔꿈치 추정',
+          score: vis(side.e) * 0.9
+        };
+        if (better(cand)) best = cand;
+      }
+    }
+  }
+  if (!best) {
+    for (const side of sides) {
+      if (vis(side.s) > 0.25) {
+        const cand = { x: side.s.x, y: side.s.y, name: side.name + ' 어깨 추정', score: vis(side.s) * 0.6 };
+        if (better(cand)) best = cand;
+      }
+    }
+  }
+  return best;
+}
+
+/* 자세 인식 주기: 0.1초마다 (초당 10회). 더 촘촘하게 하려면 줄이세요. */
+const POSE_INTERVAL_MS = 100;
+
+let lastDetectAt = 0;
+let detectRate   = 0;
+const detectStamps = [];
+
+function detectHand(now) {
+  if (!landmarker || video.readyState < 2) return;
+  if (video.currentTime === lastVideoTime) return;          // 같은 영상 프레임이면 건너뜀
+  if (now - lastDetectAt < POSE_INTERVAL_MS) return;       // 0.1초에 한 번만
+
+  lastVideoTime = video.currentTime;
+
+  let res;
+  try { res = landmarker.detectForVideo(video, now); }
+  catch { lastDetectAt = performance.now(); return; }
+
+  lastDetectAt = performance.now();
+
+  // 실제 초당 인식 횟수 (화면 표시용)
+  detectStamps.push(lastDetectAt);
+  while (detectStamps.length && detectStamps[0] < lastDetectAt - 1000) detectStamps.shift();
+  detectRate = detectStamps.length;
+
+  const lm = res && res.landmarks && res.landmarks[0];
+  if (!lm || lm.length < 33) return;
+
+  poseLM     = lm;
+  poseSeenAt = performance.now();
+
+  const pick = armPoint(lm);
+  posePick = pick;
+  if (!pick) return;               // 못 찾으면 라켓은 마지막 위치 유지
+
+  handSeenAt = performance.now();
+
+  // 화면에 보이는 위치 그대로 → 라켓
+  // (오버레이와 같은 cover 크롭 + 셀카 반전 매핑을 써야 손과 라켓이 일치한다)
+  const s = videoToScreen(pick);
+  const w = screenToWorld(
+    clamp(s.x / window.innerWidth,  0, 1),
+    clamp(s.y / window.innerHeight, 0, 1)
+  );
+  if (!w) return;
+
+  handTarget.set(
+    clamp(w.x, -1.15, 1.15),
+    clamp(w.y, 0.72, 1.85),
+    PLAYER_Z
+  );
+}
+
+/* ══════════════════ 자세 오버레이 (관절 선 / 점 / 받침점) ══════════════════ */
+const dbgCanvas = document.getElementById('dbg');
+const dbgCtx    = dbgCanvas.getContext('2d');
+let dbgOn = true;
+
+const POSE_LINKS = [
+  [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8],
+  [9, 10], [11, 12], [11, 13], [13, 15], [15, 17], [15, 19], [15, 21],
+  [17, 19], [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],
+  [11, 23], [12, 24], [23, 24],
+  [23, 25], [24, 26], [25, 27], [26, 28],
+  [27, 29], [28, 30], [29, 31], [30, 32], [27, 31], [28, 32]
+];
+
+function sizeDbg() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dbgCanvas.width  = Math.round(window.innerWidth  * dpr);
+  dbgCanvas.height = Math.round(window.innerHeight * dpr);
+  dbgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+sizeDbg();
+addEventListener('resize', sizeDbg);
+
+/* 영상 좌표(0~1) → 화면 좌표: object-fit: cover + 셀카 반전까지 맞춘다 */
+function videoToScreen(p) {
+  const vw = video.videoWidth  || 1280;
+  const vh = video.videoHeight || 720;
+  const cw = window.innerWidth;
+  const ch = window.innerHeight;
+  const s  = Math.max(cw / vw, ch / vh);
+  const dw = vw * s, dh = vh * s;
+  const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
+  return { x: cw - (ox + p.x * dw), y: oy + p.y * dh };
+}
+
+/* 화면 가운데 안내 문구 */
+function centerHint(text) {
+  const cw = window.innerWidth, ch = window.innerHeight;
+  dbgCtx.save();
+  dbgCtx.font = '800 15px -apple-system, system-ui, sans-serif';
+  dbgCtx.textAlign = 'center';
+  dbgCtx.textBaseline = 'middle';
+  const w = Math.min(cw - 36, dbgCtx.measureText(text).width + 34);
+  const x = cw / 2, y = ch * 0.42, hh = 20;
+  dbgCtx.fillStyle = 'rgba(0,0,0,.6)';
+  dbgCtx.beginPath();
+  dbgCtx.roundRect
+    ? dbgCtx.roundRect(x - w / 2, y - hh, w, hh * 2, 14)
+    : dbgCtx.rect(x - w / 2, y - hh, w, hh * 2);
+  dbgCtx.fill();
+  dbgCtx.fillStyle = '#eaf7ff';
+  dbgCtx.fillText(text, x, y);
+  dbgCtx.restore();
+}
+
+function drawPoseDebug() {
+  if (!dbgOn) return;
+
+  dbgCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+  if (!poseLM) {
+    infoEl.textContent = poseReady
+      ? '자세를 찾는 중… 상반신이 다 보이게 서 주세요'
+      : '자세 인식 실패 · 마우스/터치로 조작';
+    centerHint(poseReady ? '자세를 찾는 중…' : '자세 인식 실패 · 터치로 조작');
+    return;
+  }
+
+  const stale = performance.now() - poseSeenAt > 900;
+  const pts   = poseLM.map(videoToScreen);
+
+  dbgCtx.globalAlpha = stale ? 0.32 : 1;
+
+  // 1) 관절 선(뼈대)
+  dbgCtx.lineCap     = 'round';
+  dbgCtx.lineWidth   = 3;
+  dbgCtx.strokeStyle = 'rgba(0, 230, 210, .95)';
+  dbgCtx.beginPath();
+  for (const [a, b] of POSE_LINKS) {
+    dbgCtx.moveTo(pts[a].x, pts[a].y);
+    dbgCtx.lineTo(pts[b].x, pts[b].y);
+  }
+  dbgCtx.stroke();
+
+  // 2) 받침축(어깨 중앙 ↔ 골반 중앙)과 받침점(골반·양 발목)
+  const sh = { x: (pts[11].x + pts[12].x) / 2, y: (pts[11].y + pts[12].y) / 2 };
+  const hp = { x: (pts[23].x + pts[24].x) / 2, y: (pts[23].y + pts[24].y) / 2 };
+
+  dbgCtx.setLineDash([6, 6]);
+  dbgCtx.strokeStyle = 'rgba(255, 200, 90, .95)';
+  dbgCtx.lineWidth   = 2;
+  dbgCtx.beginPath();
+  dbgCtx.moveTo(sh.x, sh.y);
+  dbgCtx.lineTo(hp.x, hp.y);
+  dbgCtx.stroke();
+  dbgCtx.setLineDash([]);
+
+  dbgCtx.fillStyle = 'rgba(255, 200, 90, .95)';
+  for (const [p, r] of [[hp, 9], [pts[27], 7], [pts[28], 7]]) {
+    dbgCtx.fillRect(p.x - r / 2, p.y - r / 2, r, r);
+  }
+
+  // 3) 랜드마크 점
+  for (let i = 0; i < pts.length; i++) {
+    dbgCtx.beginPath();
+    dbgCtx.arc(pts[i].x, pts[i].y, 3.4, 0, Math.PI * 2);
+    dbgCtx.fillStyle = '#f2fbff';
+    dbgCtx.fill();
+    dbgCtx.lineWidth   = 1.5;
+    dbgCtx.strokeStyle = 'rgba(0, 30, 45, .85)';
+    dbgCtx.stroke();
+  }
+
+  // 손목/손끝은 조금 크게
+  dbgCtx.strokeStyle = 'rgba(120, 200, 255, .95)';
+  dbgCtx.lineWidth   = 2;
+  for (const i of [15, 16, 19, 20]) {
+    dbgCtx.beginPath();
+    dbgCtx.arc(pts[i].x, pts[i].y, 7, 0, Math.PI * 2);
+    dbgCtx.stroke();
+  }
+
+  // 4) 지금 라켓을 움직이는 점
+  if (posePick) {
+    const q = videoToScreen(posePick);
+    dbgCtx.strokeStyle = '#ff5ec8';
+    dbgCtx.lineWidth   = 3;
+    dbgCtx.beginPath();
+    dbgCtx.arc(q.x, q.y, 14, 0, Math.PI * 2);
+    dbgCtx.stroke();
+    dbgCtx.fillStyle = '#ff5ec8';
+    dbgCtx.beginPath();
+    dbgCtx.arc(q.x, q.y, 4.5, 0, Math.PI * 2);
+    dbgCtx.fill();
+
+    dbgCtx.fillStyle = '#ffd3f0';
+    dbgCtx.font      = '700 12px -apple-system, system-ui, sans-serif';
+    dbgCtx.fillText(posePick.name, q.x + 18, q.y - 13);
+  }
+
+  dbgCtx.globalAlpha = 1;
+
+  if (stale) centerHint('자세를 놓쳤어요 · 팔이 화면에 다 보이게');
+
+  infoEl.textContent =
+    '인식: ' + (posePick ? posePick.name : '팔 못 찾음') +
+    ' · 점 ' + pts.length + '개 · ' + modelLabel +
+    ' · ' + detectRate + '회/초';
+}
+
+poseBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  dbgOn = !dbgOn;
+  poseBtn.textContent = dbgOn ? '🕸 자세 보기 ON' : '🕸 자세 보기 OFF';
+  poseBtn.classList.toggle('off', !dbgOn);
+  infoEl.style.display = dbgOn ? '' : 'none';
+  dbgCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+});
+
+/* 마우스 / 터치 (손 인식이 없을 때도 조작 가능) */
+function pointerControl(e) {
+  if (performance.now() - handSeenAt < 350) return;
+  const p = screenToWorld(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+  if (!p) return;
+  handTarget.set(clamp(p.x, -1.15, 1.15), clamp(p.y, 0.72, 1.85), PLAYER_Z);
+}
+addEventListener('pointermove', pointerControl);
+
+/* 탭 = 내 서브 (손 인식이 안 될 때도 서브할 수 있게) */
+addEventListener('pointerdown', e => {
+  if (e.target && e.target.closest && e.target.closest('button')) return;
+  pointerControl(e);
+  if (state.running && serveWait) playerServe();
+});
+
+/* ══════════════════ 라켓 ══════════════════ */
+function updatePaddle(dt) {
+  lastPaddle.copy(paddlePos);
+  const k = 1 - Math.exp(-13 * dt);
+  paddlePos.lerp(handTarget, k);
+
+  paddleVel.copy(paddlePos).sub(lastPaddle).divideScalar(Math.max(dt, 1 / 240));
+  swingVel.lerp(paddleVel, 0.45);        // 살짝 스무딩한 속도
+}
+
+function updateAI(dt) {
+  if (ball.live && ball.v.z < 0) {
+    aiTarget.x = clamp(ball.p.x, -0.75, 0.75);
+    aiTarget.y = clamp(ball.p.y, 0.80, 1.45);
+  } else {
+    aiTarget.x = clamp(ball.p.x * 0.4, -0.5, 0.5);
+    aiTarget.y = 0.95;
+  }
+
+  aiPos.lerp(aiTarget, 1 - Math.exp(-6 * dt));
+
+  if (!state.running || !ball.live) return;
+  if (ball.v.z >= 0 || state.lastHit === 'ai') return;
+
+  const far = Math.hypot(ball.p.x - aiPos.x, ball.p.z - aiPos.z);
+  if (far < 0.38 && Math.abs(ball.p.y - aiPos.y) < 0.45) aiHit();
+}
+
+/* ══════════════════ 경기 로직 ══════════════════ */
+function flash(text, ms = 1100) {
+  elMsg.textContent = text;
+  elMsg.classList.add('on');
+  msgTimer = ms / 1000;
+}
+
+/*
+  공통 궤도 계산: 네트 위 목표 높이를 통과하도록 vy를 역산한다.
+  z 속도(vz)만 정하면 네트에 걸리지 않는 포물선이 나온다.
+*/
+const NET_CLEAR = TABLE.top + TABLE.net + 0.13;                       // 목표: 네트 위 13cm
+const NET_GAP   = TABLE.top + TABLE.net + BALL_R + 0.015;             // 최소: 공 표면이 네트 위 1.5cm
+
+/* 주어진 속도로 네트 평면을 지날 때의 공 중심 높이 (실제와 같은 적분으로 확인) */
+function netHeightOf(from, v) {
+  if (Math.abs(from.z) < 0.01) return from.y;
+
+  let py = from.y, pz = from.z;
+  let y = from.y, z = from.z, vy = v.y, vz = v.z;
+  const h = 1 / 240;
+
+  for (let i = 0; i < 1200; i++) {
+    py = y; pz = z;
+    vy -= GRAV * h;
+    y  += vy * h;
+    z  += vz * h;
+
+    if ((pz > 0 && z <= 0) || (pz < 0 && z >= 0)) {
+      const k = pz / ((pz - z) || 1e-6);
+      return py + (y - py) * k;
+    }
+  }
+  return -Infinity;
+}
+
+function shotVelocity(from, vz, aimX) {
+  const t  = Math.max(Math.abs(from.z) / Math.abs(vz), 0.06);  // 네트까지 걸리는 시간
+  const vy = (NET_CLEAR + 0.5 * GRAV * t * t - from.y) / t;
+  const v  = new THREE.Vector3(
+    clamp((aimX - from.x) / 0.45, -1.4, 1.4),
+    vy,
+    vz
+  );
+
+  // 계산만 믿지 않고 실제 적분으로 네트 통과 높이를 확인 → 부족하면 위로 올린다
+  for (let i = 0; i < 6; i++) {
+    if (netHeightOf(from, v) >= NET_GAP) break;
+    v.y += 0.35;
+  }
+  return v;
+}
+
+function award(who, reason) {
+  if (!ball.live) return;        // 이미 끝난 랠리: 한 점이 두 번 들어가지 않게
+  ball.live = false;
+  serveWait = false;
+  if (who === 'me') { state.me++; elMe.textContent = state.me; }
+  else              { state.ai++; elAi.textContent = state.ai; }
+  state.server = who;            // 득점한 쪽이 다음 서브
+  flash((who === 'me' ? '👏 득점!' : '😅 실점') + (reason ? ' · ' + reason : ''));
+  beginServeTurn(1.5);
+}
+
+function beginServeTurn(delay = 1.4) {
+  ball.live  = false;
+  serveWait  = false;
+  serveWaitT = 0;
+  serveTimer = delay;
+}
+
+function startServe() {
+  if (state.server === 'me') {
+    serveWait  = true;
+    serveWaitT = 0;
+    holdServeBall(performance.now());
+    flash('내 서브! 🏓 휘두르거나 화면을 탭', 2200);
+  } else {
+    aiServe();
+  }
+}
+
+/* 내 서브 대기: 공을 라켓 앞에 살짝 띄워 둔다 */
+function holdServeBall(now) {
+  ball.p.set(
+    clamp(paddlePos.x, -1.1, 1.1),
+    clamp(paddlePos.y + 0.06 + Math.sin(now / 290) * 0.02, 0.78, 1.65),
+    PLAYER_Z - 0.20
+  );
+}
+
+function aiServe() {
+  ball.p.set(rnd(-0.28, 0.28), 1.05, AI_Z + 0.22);
+  ball.v.copy(shotVelocity(ball.p, rnd(3.9, 4.6), rnd(-0.5, 0.5)));
+  ball.live = true;
+  ball.bounceAi = 0;
+  ball.bounceMe = 0;
+  state.lastHit = 'ai';
+  flash('상대 서브 🏓', 800);
+}
+
+function playerServe() {
+  serveWait  = false;
+  serveWaitT = 0;
+  const aimX = clamp(ball.p.x * 0.4 + rnd(-0.3, 0.3), -0.62, 0.62);
+  ball.v.copy(shotVelocity(ball.p, rnd(-4.6, -4.0), aimX));
+  ball.live = true;
+  ball.bounceAi = 0;
+  ball.bounceMe = 0;
+  state.lastHit = 'me';
+  flash('서브! 🏓', 700);
+}
+
+function playerHit(spd) {
+  state.lastHit = 'me';
+  ball.bounceAi = 0;
+  ball.bounceMe = 0;
+
+  // 세게 휘두를수록 빠르고 낮게 날아간다
+  const pace = clamp(4.0 + spd * 0.45, 4.0, 6.8);
+  const aimX = clamp(ball.p.x * 0.30 - swingVel.x * 0.12 + rnd(-0.35, 0.35), -0.65, 0.65);
+
+  ball.v.copy(shotVelocity(ball.p, -pace, aimX));
+
+  flash(spd > 5 ? '💥 강타!' : '🏓 리턴!', 700);
+}
+
+function aiHit() {
+  state.lastHit = 'ai';
+  ball.bounceAi = 0;
+  ball.bounceMe = 0;
+
+  const aimX = clamp(aiPos.x * 0.35 + rnd(-0.45, 0.45), -0.65, 0.65);
+  ball.v.copy(shotVelocity(ball.p, rnd(3.8, 4.8), aimX));
+}
+
+/*
+  한 스텝의 물리. 큰 dt로 한 번에 계산하면 오일러 오차 때문에
+  네트를 넘도록 계산한 공이 실제로는 네트에 걸린다. 잘게 나눠 돈다.
+*/
+function physicsStep(h) {
+  tmpPrev.copy(ball.p);
+
+  ball.v.y -= GRAV * h;
+  ball.p.addScaledVector(ball.v, h);
+
+  /* ── 탁구대 바운스 ── */
+  if (ball.v.y < 0 &&
+      tmpPrev.y - BALL_R > TABLE.top &&
+      ball.p.y - BALL_R <= TABLE.top &&
+      Math.abs(ball.p.x) < TABLE.w / 2 &&
+      Math.abs(ball.p.z) < TABLE.l / 2) {
+
+    ball.p.y = TABLE.top + BALL_R;
+    ball.v.y = -ball.v.y * REST;
+    ball.v.x *= 0.985;
+    ball.v.z *= 0.99;
+
+    if (ball.p.z < 0) {
+      ball.bounceAi++;
+      if (ball.bounceAi >= 2) { award('me', '상대 리턴 실패'); return false; }
+    } else {
+      ball.bounceMe++;
+      if (ball.bounceMe >= 2) { award('ai', '리턴 실패'); return false; }
+    }
+  }
+
+  /* ── 네트 ──
+     프레임 끝 위치가 아니라 '네트 평면을 지나는 순간'의 높이로 판정한다. */
+  const crossed = (tmpPrev.z > 0 && ball.p.z <= 0) || (tmpPrev.z < 0 && ball.p.z >= 0);
+  if (crossed) {
+    const span   = (tmpPrev.z - ball.p.z) || 1e-6;
+    const k      = clamp(tmpPrev.z / span, 0, 1);          // 네트 평면 통과 지점
+    const xAtNet = tmpPrev.x + (ball.p.x - tmpPrev.x) * k;
+    const yAtNet = tmpPrev.y + (ball.p.y - tmpPrev.y) * k;
+
+    const inNetWidth = Math.abs(xAtNet) < TABLE.w / 2 + BALL_R;   // 네트 폭 밖이면 아웃
+    if (inNetWidth && yAtNet - BALL_R < TABLE.top + TABLE.net) {
+      ball.p.set(xAtNet, yAtNet, tmpPrev.z > 0 ? 0.04 : -0.04);
+      ball.v.set(ball.v.x * 0.25, ball.v.y * 0.25, -ball.v.z * 0.2);
+      award(state.lastHit === 'me' ? 'ai' : 'me', '네트');
+      return false;
+    }
+  }
+
+  /* ── 내 라켓 스윙 판정 ── */
+  const nearZ  = Math.abs(ball.p.z - PLAYER_Z) < 0.32;
+  const nearXY = Math.hypot(ball.p.x - paddlePos.x, ball.p.y - paddlePos.y) < 0.34;
+  if (ball.v.z > 0 && state.lastHit !== 'me' && nearZ && nearXY && ball.live) {
+    const spd = swingVel.length();
+    if (spd > 0.55) { playerHit(spd); return true; }
+  }
+
+  /* ── 아웃 판정 ── */
+  if (ball.p.z > 2.1 || ball.p.z < -2.45 ||
+      Math.abs(ball.p.x) > 1.6 || ball.p.y < 0.05) {
+
+    if (ball.p.z < 0) {
+      // 상대 코트 쪽으로 나감: 상대 코트에 한 번이라도 제대로 떨어졌으면 내 점수
+      award(ball.bounceAi >= 1 ? 'me' : 'ai');
+    } else {
+      award('ai');   // 내 쪽으로 나감 = 내가 놓침
+    }
+    return false;
+  }
+
+  return true;
+}
+
+function stepBall(dt) {
+  const steps = Math.min(10, Math.max(1, Math.ceil(dt / 0.008)));
+  const h     = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    if (!physicsStep(h)) return;
+  }
+}
+
+/* ══════════════════ 시작 ══════════════════ */
+goBtn.addEventListener('click', async () => {
+  goBtn.disabled = true;
+  goBtn.textContent = '카메라 켜는 중…';
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: 'user',          // ← 셀카(전면) 카메라
+        width:  { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    });
+    video.srcObject = stream;
+    await video.play();
+  } catch (err) {
+    console.error(err);
+    goBtn.disabled = false;
+    goBtn.textContent = '카메라 권한이 필요해요';
+    return;
+  }
+
+  goBtn.textContent = '팔 인식 준비 중…';
+  try {
+    await initVision();
+  } catch (err) {
+    console.warn('자세 인식 모델을 못 불러왔어요. 터치/마우스로 조작합니다.', err);
+    modelLabel = '모델 실패';
+  }
+
+  startEl.classList.add('away');
+  state.running = true;
+  state.server  = 'ai';        // 첫 서브는 상대
+  beginServeTurn(1.0);
+});
+
+/* ══════════════════ 루프 ══════════════════ */
+let lastT = performance.now();
+
+function tick(now) {
+  requestAnimationFrame(tick);
+
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+
+  detectHand(now);
+  updatePaddle(dt);
+  updateAI(dt);
+
+  if (state.running) {
+    if (serveTimer > 0) {
+      serveTimer -= dt;
+      if (serveTimer <= 0) startServe();
+    } else if (serveWait) {
+      holdServeBall(now);
+      serveWaitT += dt;
+      const distToBall = Math.hypot(ball.p.x - paddlePos.x, ball.p.y - paddlePos.y);
+      if (serveWaitT > 6) playerServe();                                          // 6초 지나면 자동 서브
+      else if (serveWaitT > 0.35 && distToBall < 0.5 && swingVel.length() > 0.45) playerServe();
+    } else if (ball.live) {
+      stepBall(dt);
+    }
+  }
+
+  /* 시각 반영 */
+  playerPaddle.position.copy(paddlePos);
+  const tilt = clamp(-swingVel.x * 0.18, -0.55, 0.55);
+  playerPaddle.rotation.set(-0.30, tilt * 0.5, tilt);
+
+  aiPaddle.position.copy(aiPos);
+  aiPaddle.rotation.set(0.30, 0, 0);
+
+  ballMesh.visible = ball.live || serveWait;
+  ballMesh.position.copy(ball.p);
+
+  drawPoseDebug();
+
+  if (msgTimer > 0) {
+    msgTimer -= dt;
+    if (msgTimer <= 0) elMsg.classList.remove('on');
+  }
+
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
