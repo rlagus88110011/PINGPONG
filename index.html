@@ -13,15 +13,25 @@
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;
   }
-  /* 셀카 영상: 오른쪽 아래 작은 창 */
+  /* 오른쪽 아래 자세 창 — 내 얼굴은 보이지 않고 관절선만 보인다 */
+  #pipBox{position:fixed;
+    right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));
+    width:min(30vw,150px);aspect-ratio:3/4;border-radius:16px;
+    background:rgba(6,14,20,.58);border:1px solid rgba(255,255,255,.16);
+    box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(6px);
+    z-index:5;pointer-events:none}
+  /* 카메라 영상: 같은 자리에 깔리지만 opacity 0 이라 화면에 안 보인다
+     (인식은 원본 해상도로 계속되므로 숨겨도 동작은 그대로) */
   #cam{position:fixed;
     right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));
-    width:min(32vw,170px);aspect-ratio:3/4;height:auto;
+    width:min(30vw,150px);aspect-ratio:3/4;height:auto;
     object-fit:cover;object-position:50% 28%;
     transform:scaleX(-1);filter:brightness(.95) saturate(1.05);
     border-radius:16px;border:1px solid rgba(255,255,255,.28);
     box-shadow:0 10px 30px rgba(0,0,0,.55);
-    z-index:6;pointer-events:none;background:#000}
+    z-index:6;pointer-events:none;background:#000;
+    opacity:0;transition:opacity .2s}
+  #cam.show{opacity:1}
   #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
   #dbg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:7}
   #hud{position:fixed;inset:0;z-index:8;pointer-events:none;display:flex;flex-direction:column;
@@ -37,7 +47,7 @@
   #dbgInfo{font-size:12px;line-height:1.4;max-width:92vw;text-align:center;
     padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.5);opacity:.95}
   #tools{pointer-events:auto;display:flex;gap:8px}
-  #pose{border:0;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:800;
+  #pose,#face{border:0;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:800;
     color:#c6ecff;background:rgba(0,0,0,.5);backdrop-filter:blur(8px)}
   #pose.off{opacity:.45}
   #start{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;
@@ -54,6 +64,7 @@
 </style>
 </head>
 <body>
+<div id="pipBox"></div>
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="gl"></canvas>
 <canvas id="dbg"></canvas>
@@ -66,12 +77,15 @@
   </div>
   <div id="msg"></div>
   <div id="dbgInfo">자세 인식 준비 중…</div>
-  <div id="tools"><button id="pose">🕸 자세 보기 ON</button></div>
+  <div id="tools">
+    <button id="pose">🕸 자세 보기 ON</button>
+    <button id="face">🙈 영상 보기</button>
+  </div>
 </div>
 
 <div id="start">
   <h1>🏓 셀카 탁구</h1>
-  <p>셀카 카메라로 <b>내 팔</b>을 인식해요. 팔을 좌우로 크게 휘두르면 공이 날아갑니다. 내 모습은 <b>오른쪽 아래</b> 작은 창에 보여요.</p>
+  <p>셀카 카메라로 <b>내 팔</b>을 인식해요. 팔을 좌우로 크게 휘두르면 공이 날아갑니다. 내 얼굴은 화면에 나오지 않아요 — 오른쪽 아래에 자세만 보여요.</p>
   <button id="go">시작하기</button>
   <div class="fine">카메라 권한을 허용해 주세요<br>밝은 곳에서 상반신이 나오게 서면 잘 인식돼요<br>득점한 사람이 다음 공을 서브해요</div>
 </div>
@@ -91,6 +105,7 @@ const elAi    = document.getElementById('ai');
 const elMsg   = document.getElementById('msg');
 const infoEl  = document.getElementById('dbgInfo');
 const poseBtn = document.getElementById('pose');
+const faceBtn = document.getElementById('face');
 const startEl = document.getElementById('start');
 const goBtn   = document.getElementById('go');
 
@@ -582,6 +597,13 @@ poseBtn.addEventListener('click', e => {
   poseBtn.classList.toggle('off', !dbgOn);
   infoEl.style.display = dbgOn ? '' : 'none';
   dbgCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+});
+
+/* 영상(내 얼굴) 보기/숨기기 — 기본은 숨김 */
+faceBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  const shown = video.classList.toggle('show');
+  faceBtn.textContent = shown ? '🙈 영상 숨기기' : '🙈 영상 보기';
 });
 
 /* 마우스 / 터치 (손 인식이 없을 때도 조작 가능) */
