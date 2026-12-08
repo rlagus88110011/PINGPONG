@@ -8,15 +8,23 @@
 <style>
   *{box-sizing:border-box}
   html,body{
-    margin:0;height:100%;background:#05080c;overflow:hidden;color:#fff;
+    margin:0;height:100%;background:radial-gradient(120% 85% at 50% 18%,#10202e 0%,#05080c 72%);
+    overflow:hidden;color:#fff;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;
   }
-  #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;
-    transform:scaleX(-1);filter:brightness(.7) saturate(1.05)}
+  /* 셀카 영상: 오른쪽 아래 작은 창 */
+  #cam{position:fixed;
+    right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));
+    width:min(32vw,170px);aspect-ratio:3/4;height:auto;
+    object-fit:cover;object-position:50% 28%;
+    transform:scaleX(-1);filter:brightness(.95) saturate(1.05);
+    border-radius:16px;border:1px solid rgba(255,255,255,.28);
+    box-shadow:0 10px 30px rgba(0,0,0,.55);
+    z-index:6;pointer-events:none;background:#000}
   #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
-  #dbg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
-  #hud{position:fixed;inset:0;z-index:5;pointer-events:none;display:flex;flex-direction:column;
+  #dbg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:7}
+  #hud{position:fixed;inset:0;z-index:8;pointer-events:none;display:flex;flex-direction:column;
     align-items:center;gap:10px;padding:max(14px,env(safe-area-inset-top)) 14px 14px}
   #score{display:flex;gap:14px;align-items:center;font-weight:800;font-size:22px}
   .pill{min-width:52px;text-align:center;padding:6px 12px;border-radius:14px;
@@ -63,7 +71,7 @@
 
 <div id="start">
   <h1>🏓 셀카 탁구</h1>
-  <p>셀카 카메라로 <b>내 팔</b>을 인식해요. 팔을 좌우로 크게 휘두르면 공이 날아갑니다. 화면에 내 모습이 그대로 보여요.</p>
+  <p>셀카 카메라로 <b>내 팔</b>을 인식해요. 팔을 좌우로 크게 휘두르면 공이 날아갑니다. 내 모습은 <b>오른쪽 아래</b> 작은 창에 보여요.</p>
   <button id="go">시작하기</button>
   <div class="fine">카메라 권한을 허용해 주세요<br>밝은 곳에서 상반신이 나오게 서면 잘 인식돼요<br>득점한 사람이 다음 공을 서브해요</div>
 </div>
@@ -340,6 +348,9 @@ function armPoint(lm) {
   return best;
 }
 
+/* 손 움직임 배율: 클수록 손을 조금만 움직여도 라켓이 크게 움직인다 (2.0~3.5) */
+const HAND_GAIN = 2.6;
+
 /* 자세 인식 주기: 0.1초마다 (초당 10회). 더 촘촘하게 하려면 줄이세요. */
 const POSE_INTERVAL_MS = 100;
 
@@ -377,13 +388,11 @@ function detectHand(now) {
 
   handSeenAt = performance.now();
 
-  // 화면에 보이는 위치 그대로 → 라켓
-  // (오버레이와 같은 cover 크롭 + 셀카 반전 매핑을 써야 손과 라켓이 일치한다)
-  const s = videoToScreen(pick);
-  const w = screenToWorld(
-    clamp(s.x / window.innerWidth,  0, 1),
-    clamp(s.y / window.innerHeight, 0, 1)
-  );
+  // 손 위치(영상 창 안) → 라켓. 셀카라 좌우를 뒤집고,
+  // 작은 창에서 조금만 움직여도 크게 움직이도록 HAND_GAIN 만큼 확대한다.
+  const nx = clamp(0.5 + (0.5 - pick.x) * HAND_GAIN, 0, 1);
+  const ny = clamp(0.5 + (pick.y - 0.5) * HAND_GAIN, 0, 1);
+  const w  = screenToWorld(nx, ny);
   if (!w) return;
 
   handTarget.set(
@@ -416,16 +425,30 @@ function sizeDbg() {
 sizeDbg();
 addEventListener('resize', sizeDbg);
 
-/* 영상 좌표(0~1) → 화면 좌표: object-fit: cover + 셀카 반전까지 맞춘다 */
+/* 오른쪽 아래 영상 창이 화면 어디에 있는지 (좌표 변환의 기준) */
+const PAD = { x: 0, y: 0, w: 1, h: 1 };
+function syncPad() {
+  const r = video.getBoundingClientRect();
+  PAD.x = r.left; PAD.y = r.top;
+  PAD.w = r.width  || 1;
+  PAD.h = r.height || 1;
+}
+addEventListener('resize', syncPad);
+video.addEventListener('loadedmetadata', syncPad);
+
+/* 영상 창 안 좌표(px)인지 — 창 위를 만져도 라켓이 튀지 않게 */
+function inPad(x, y) {
+  return x >= PAD.x && x <= PAD.x + PAD.w && y >= PAD.y && y <= PAD.y + PAD.h;
+}
+
+/* 영상 좌표(0~1) → 화면 좌표: 작은 창의 object-fit: cover + 셀카 반전 */
 function videoToScreen(p) {
   const vw = video.videoWidth  || 1280;
   const vh = video.videoHeight || 720;
-  const cw = window.innerWidth;
-  const ch = window.innerHeight;
-  const s  = Math.max(cw / vw, ch / vh);
+  const s  = Math.max(PAD.w / vw, PAD.h / vh);
   const dw = vw * s, dh = vh * s;
-  const ox = (cw - dw) / 2, oy = (ch - dh) / 2;
-  return { x: cw - (ox + p.x * dw), y: oy + p.y * dh };
+  const ox = (PAD.w - dw) / 2, oy = (PAD.h - dh) / 2;
+  return { x: PAD.x + (PAD.w - (ox + p.x * dw)), y: PAD.y + oy + p.y * dh };
 }
 
 /* 화면 가운데 안내 문구 */
@@ -462,7 +485,15 @@ function drawPoseDebug() {
   }
 
   const stale = performance.now() - poseSeenAt > 900;
+  syncPad();
   const pts   = poseLM.map(videoToScreen);
+
+  // 자세 그림이 영상 창 밖으로 넘치지 않게 창 모양대로 잘라서 그린다
+  dbgCtx.save();
+  dbgCtx.beginPath();
+  if (dbgCtx.roundRect) dbgCtx.roundRect(PAD.x, PAD.y, PAD.w, PAD.h, 16);
+  else                  dbgCtx.rect(PAD.x, PAD.y, PAD.w, PAD.h);
+  dbgCtx.clip();
 
   dbgCtx.globalAlpha = stale ? 0.32 : 1;
 
@@ -534,6 +565,7 @@ function drawPoseDebug() {
   }
 
   dbgCtx.globalAlpha = 1;
+  dbgCtx.restore();
 
   if (stale) centerHint('자세를 놓쳤어요 · 팔이 화면에 다 보이게');
 
@@ -555,6 +587,7 @@ poseBtn.addEventListener('click', e => {
 /* 마우스 / 터치 (손 인식이 없을 때도 조작 가능) */
 function pointerControl(e) {
   if (performance.now() - handSeenAt < 350) return;
+  if (inPad(e.clientX, e.clientY)) return;   // 영상 창 위에서는 조작하지 않음
   const p = screenToWorld(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
   if (!p) return;
   handTarget.set(clamp(p.x, -1.15, 1.15), clamp(p.y, 0.72, 1.85), PLAYER_Z);
@@ -829,6 +862,7 @@ goBtn.addEventListener('click', async () => {
     });
     video.srcObject = stream;
     await video.play();
+    syncPad();
   } catch (err) {
     console.error(err);
     goBtn.disabled = false;
