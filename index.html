@@ -3,320 +3,285 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#060a10" />
+<meta name="theme-color" content="#05080c" />
 <title>셀카 탁구</title>
 <style>
   * { box-sizing: border-box; }
   html, body {
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: radial-gradient(120% 85% at 50% 18%, #0f1f2e 0%, #060a10 74%);
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(120% 85% at 50% 18%, #10202e 0%, #05080c 72%);
     color: #f3f7fb;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    -webkit-user-select: none;
-    user-select: none;
-    touch-action: none;
+    -webkit-user-select: none; user-select: none; touch-action: none;
   }
-  #gl {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
+  #gl-wrap { position: fixed; inset: 0; width: 100%; height: 100%; }
+
   #hud {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    pointer-events: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: max(14px, env(safe-area-inset-top)) 14px 14px;
+    position: fixed; inset: 0 0 auto 0; z-index: 20; pointer-events: none;
+    display: none; flex-direction: column; align-items: center; gap: 8px;
+    padding: max(14px, env(safe-area-inset-top)) 14px 0;
   }
-  #scoreBox {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 8px 20px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(8, 16, 26, 0.88);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  .score-box {
+    display: flex; align-items: center; gap: 20px;
+    padding: 8px 20px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.52);
+    box-shadow: 0 10px 25px rgba(0,0,0,0.4);
   }
-  .scoreSide { display: flex; align-items: baseline; gap: 7px; }
-  .scoreLabel { font-size: 12px; font-weight: 600; }
-  .scoreVal { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  #meLabel, #me { color: #5eead4; }
-  #aiLabel, #ai { color: #7dd3fc; }
-  #meta {
-    font-size: 12px;
-    color: rgba(226, 232, 240, 0.85);
-    text-align: center;
-    line-height: 1.4;
+  .score-side { display: flex; align-items: baseline; gap: 8px; }
+  .score-side .lbl { font-size: 12px; font-weight: 600; }
+  .score-side .num { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #meScore { color: #6ee7b7; }
+  #aiScore { color: #7dd3fc; }
+  .me-lbl { color: #34d399; }
+  .ai-lbl { color: #38bdf8; }
+
+  .ult-strip { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #cbd5e1; }
+  .ult-meter { display: flex; align-items: center; gap: 8px; }
+  .ult-bar { width: 96px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .ult-fill { height: 100%; width: 0%; background: #34d399; transition: width 0.15s; }
+  .ult-fill.ready { background: #fbbf24; }
+  .ult-ready-txt { color: #fcd34d; font-weight: 700; }
+  #swingWrap { display: none; align-items: center; gap: 5px; }
+  #swingPct { color: #7dd3fc; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  #subInfo { font-size: 12px; color: rgba(226,232,240,0.86); text-align: center; }
+
+  .banner {
+    display: none; margin-top: 2px; border-radius: 8px; padding: 6px 14px;
+    font-size: 12px; font-weight: 700; border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(10,19,31,0.92); color: #f1f5f9;
   }
-  #msg {
-    padding: 6px 14px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(10, 19, 31, 0.9);
-    font-size: 12.5px;
-    font-weight: 700;
-    opacity: 0;
-    transition: opacity 0.18s;
+  .banner.tone-good { color: #6ee7b7; border-color: rgba(16,185,129,0.4); background: rgba(9,27,24,0.92); }
+  .banner.tone-bad { color: #fda4af; border-color: rgba(244,63,94,0.4); background: rgba(27,13,18,0.92); }
+  .banner.tone-smash { color: #fcd34d; border-color: rgba(245,158,11,0.45); background: rgba(28,22,8,0.92); }
+  .banner.tone-ult { color: #fde68a; border-color: rgba(251,191,36,0.65); background: rgba(69,26,3,0.9); }
+
+  #diagErr {
+    display: none; margin-top: 4px; border-radius: 8px; padding: 6px 12px; max-width: 92vw;
+    font-size: 11.5px; color: #fde68a; border: 1px solid rgba(245,158,11,0.35);
+    background: rgba(27,20,7,0.92); text-align: center;
   }
-  #msg.on { opacity: 1; }
-  #errBanner {
-    display: none;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    background: rgba(27, 20, 7, 0.92);
-    color: #fde68a;
-    font-size: 12px;
-    text-align: center;
+
+  #cutscene {
+    position: fixed; inset: 0; z-index: 30; pointer-events: none;
+    display: none; align-items: center; justify-content: center; overflow: hidden;
   }
-  #camWrap {
-    position: fixed;
+  .cut-bar-top, .cut-bar-bottom {
+    position: absolute; left: 0; right: 0; height: 11vh; background: rgba(0,0,0,0.92);
+  }
+  .cut-bar-top { top: 0; animation: cut-bar-top 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  .cut-bar-bottom { bottom: 0; animation: cut-bar-bottom 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  .cut-slash {
+    width: 120vw; display: flex; align-items: center; justify-content: center; padding: 16px 0;
+    border-top: 2px solid rgba(252,211,77,0.9); border-bottom: 2px solid rgba(252,211,77,0.9);
+    background: linear-gradient(90deg, rgba(69,10,10,0.95), rgba(220,38,38,0.95), rgba(249,115,22,0.95));
+    box-shadow: 0 0 48px rgba(249,115,22,0.55);
+    animation: cut-slash-in 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .cut-inner { display: flex; align-items: center; gap: 16px; padding: 0 24px; transform: skewX(12deg); }
+  .cut-svg { width: 48px; height: 48px; color: #fde68a; flex-shrink: 0; }
+  .cut-sub { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.25em; color: #fde68a; }
+  .cut-title { margin: 2px 0 0; font-size: clamp(28px, 6vw, 48px); font-weight: 900; color: #fff; white-space: nowrap; text-shadow: 0 3px 10px rgba(0,0,0,0.75); }
+
+  @keyframes cut-slash-in {
+    0% { opacity: 0; transform: translate3d(-24%, 0, 0) skewX(-12deg) scaleY(0.82); }
+    18% { opacity: 1; transform: translate3d(0%, 0, 0) skewX(-12deg) scaleY(1); }
+    82% { opacity: 1; transform: translate3d(2%, 0, 0) skewX(-12deg) scaleY(1); }
+    100% { opacity: 0; transform: translate3d(28%, 0, 0) skewX(-12deg) scaleY(1.06); }
+  }
+  @keyframes cut-bar-top { 0% { transform: translate3d(0,-100%,0); } 18%,82% { transform: translate3d(0,0,0); } 100% { transform: translate3d(0,-100%,0); } }
+  @keyframes cut-bar-bottom { 0% { transform: translate3d(0,100%,0); } 18%,82% { transform: translate3d(0,0,0); } 100% { transform: translate3d(0,100%,0); } }
+
+  #previewBox {
+    position: fixed; z-index: 20; overflow: hidden; border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.25); background: #000;
+    box-shadow: 0 18px 36px rgba(0,0,0,0.55);
     right: max(14px, env(safe-area-inset-right));
     bottom: max(14px, env(safe-area-inset-bottom));
-    width: min(34vw, 196px);
-    aspect-ratio: 4 / 3;
-    border-radius: 16px;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: #000;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-    z-index: 25;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s;
+    width: min(34vw, 196px); aspect-ratio: 16/9;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
   }
-  #camWrap.on { opacity: 1; pointer-events: auto; }
+  #previewBox.fist { border-color: rgba(251,191,36,0.85); }
   #cam {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 50% 50%;
-    transform: scaleX(-1);
-    display: block;
+    position: relative; z-index: 1; width: 100%; height: 100%;
+    object-fit: cover; object-position: center; transform: scaleX(-1);
   }
-  #dbg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
+  #overlay { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+
   #dock {
-    position: fixed;
+    position: fixed; z-index: 30;
     left: max(14px, env(safe-area-inset-left));
     bottom: max(14px, env(safe-area-inset-bottom));
-    z-index: 30;
-    display: none;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    max-width: calc(100vw - min(34vw, 196px) - 38px);
+    max-width: calc(100vw - min(34vw, 196px) - 36px);
+    display: none; flex-direction: column; align-items: flex-start; gap: 6px;
   }
-  #dock.on { display: flex; }
-  #dockToggle {
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    padding: 6px 11px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #e2e8f0;
-    background: rgba(8, 16, 26, 0.9);
-    cursor: pointer;
+  .dock-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn-pill {
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 8px;
+    background: rgba(0,0,0,0.62); color: #e2e8f0;
+    padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  #ultArmBtn {
+    display: none; border: 0; border-radius: 8px; background: #fbbf24; color: #020617;
+    padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
   }
   #dockPanel {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(8, 16, 26, 0.92);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 8px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.72);
+    box-shadow: 0 12px 24px rgba(0,0,0,0.45);
   }
-  #dockPanel.hide { display: none; }
-  .seg {
-    display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
+  #handControls { display: none; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(255,255,255,0.08); }
+  .seg button {
+    border: 0; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+    background: transparent; color: #cbd5e1; cursor: pointer;
   }
-  .seg button, .actBtn {
-    border: 0;
-    border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #cbd5e1;
-    background: transparent;
-    cursor: pointer;
-    white-space: nowrap;
+  .seg button.active { background: #34d399; color: #020617; }
+  .sens-lbl { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; padding: 0 4px; }
+  .sens-lbl input { width: 76px; accent-color: #34d399; }
+  .toggle-btn {
+    border: 1px solid transparent; border-radius: 8px; padding: 6px 10px;
+    font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.08); color: #cbd5e1; cursor: pointer;
   }
-  .seg button.active {
-    background: #34d399;
-    color: #03221a;
+  .toggle-btn.active { background: rgba(52,211,153,0.2); border-color: rgba(52,211,153,0.4); color: #a7f3d0; }
+
+  #winnerModal {
+    position: fixed; inset: 0; z-index: 35; display: none; align-items: center; justify-content: center;
+    background: rgba(5,8,12,0.78); padding: 16px;
   }
-  .actBtn {
-    background: rgba(255, 255, 255, 0.07);
-    color: #e2e8f0;
+  .modal-card {
+    width: 100%; max-width: 320px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.15);
+    background: #0b1521; padding: 24px; text-align: center; box-shadow: 0 24px 48px rgba(0,0,0,0.6);
   }
-  .actBtn.on {
-    background: rgba(56, 189, 248, 0.2);
-    color: #bae6fd;
-    border: 1px solid rgba(56, 189, 248, 0.35);
+  .modal-card h2 { margin: 0; font-size: 22px; }
+  .modal-score { margin: 10px 0 0; font-size: 28px; font-weight: 800; color: #6ee7b7; }
+  .modal-best { margin: 8px 0 0; font-size: 12px; color: #94a3b8; }
+  .modal-btn {
+    margin-top: 20px; width: 100%; border: 0; border-radius: 12px; padding: 12px;
+    background: #34d399; color: #020617; font-size: 14px; font-weight: 800; cursor: pointer;
   }
-  .sensLabel {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: #cbd5e1;
-    padding: 0 4px;
+
+  #startScreen {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(120% 80% at 50% 25%, #14324a 0%, #05080c 65%); padding: 20px;
   }
-  .sensLabel input { width: 76px; accent-color: #34d399; }
-  .modal {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(6, 11, 18, 0.88);
+  .start-card {
+    width: 100%; max-width: 420px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(9,20,32,0.92); padding: 28px; text-align: center; box-shadow: 0 24px 48px rgba(0,0,0,0.6);
   }
-  .modal.away { display: none; }
-  .card {
-    width: 100%;
-    max-width: 390px;
-    border-radius: 18px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: #0c1623;
-    padding: 26px;
-    text-align: center;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  .start-card h1 { margin: 0; font-size: 28px; font-weight: 900; }
+  .start-desc { margin: 12px 0 0; font-size: 13.5px; line-height: 1.65; color: #e2e8f0; }
+  #startError {
+    display: none; margin-top: 14px; border-radius: 12px; border: 1px solid rgba(244,63,94,0.35);
+    background: rgba(76,5,25,0.55); padding: 12px; font-size: 12px; line-height: 1.5; color: #fecdd3;
   }
-  .card h1, .card h2 { margin: 0; font-size: 25px; }
-  .card p { margin: 12px 0 0; font-size: 13.5px; line-height: 1.6; color: #cbd5e1; }
-  .btnCol { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
-  .primaryBtn {
-    border: 0;
-    border-radius: 12px;
-    padding: 13px 20px;
-    font-size: 15px;
-    font-weight: 800;
-    background: #34d399;
-    color: #03221a;
-    cursor: pointer;
+  .start-btns { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .btn-primary {
+    border: 0; border-radius: 12px; padding: 14px 20px; width: 100%;
+    background: #34d399; color: #020617; font-size: 14px; font-weight: 800; cursor: pointer;
   }
-  .primaryBtn:disabled { opacity: 0.6; cursor: default; }
-  .secondaryBtn {
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 12px;
-    padding: 11px 20px;
-    font-size: 14px;
-    font-weight: 600;
-    background: rgba(255, 255, 255, 0.05);
-    color: #e2e8f0;
-    cursor: pointer;
+  .btn-secondary {
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; padding: 12px 20px; width: 100%;
+    background: rgba(255,255,255,0.08); color: #e2e8f0; font-size: 14px; font-weight: 600; cursor: pointer;
   }
-  #startErr {
-    display: none;
-    margin-top: 12px;
-    padding: 10px;
-    border-radius: 10px;
-    border: 1px solid rgba(244, 63, 94, 0.35);
-    background: rgba(76, 5, 25, 0.5);
-    color: #fecdd3;
-    font-size: 12px;
-    line-height: 1.5;
-  }
-  .fine { margin-top: 14px; font-size: 11.5px; color: #94a3b8; line-height: 1.5; }
+  .btn-primary:disabled, .btn-secondary:disabled { opacity: 0.6; cursor: default; }
+  .start-fine { margin: 18px 0 0; font-size: 12px; color: #94a3b8; }
 </style>
 </head>
 <body>
-<canvas id="gl"></canvas>
+<div id="gl-wrap"></div>
 
-<div id="hud">
-  <div id="scoreBox">
-    <div class="scoreSide"><span id="meLabel" class="scoreLabel">나</span><span id="me" class="scoreVal">0</span></div>
-    <span style="opacity:.45;font-weight:700">:</span>
-    <div class="scoreSide"><span id="ai" class="scoreVal">0</span><span id="aiLabel" class="scoreLabel">상대</span></div>
+<header id="hud">
+  <div class="score-box">
+    <div class="score-side"><span class="lbl me-lbl">나</span><span class="num" id="meScore">0</span></div>
+    <span style="color:#64748b;font-weight:700">:</span>
+    <div class="score-side"><span class="num" id="aiScore">0</span><span class="lbl ai-lbl">상대</span></div>
   </div>
-  <div id="meta">대기 중</div>
-  <div id="msg"></div>
-  <div id="errBanner"></div>
+  <div class="ult-strip">
+    <div class="ult-meter">
+      <span id="ultLabel">궁극기 0/10</span>
+      <div class="ult-bar"><div class="ult-fill" id="ultFill"></div></div>
+    </div>
+    <div id="swingWrap"><span>스윙</span><span id="swingPct">0%</span></div>
+  </div>
+  <div id="subInfo">상대 서브 · 랠리 0 · 최고 0</div>
+  <div class="banner" id="banner"></div>
+  <div id="diagErr"></div>
+</header>
+
+<div id="cutscene">
+  <div class="cut-bar-top"></div>
+  <div class="cut-bar-bottom"></div>
+  <div class="cut-slash">
+    <div class="cut-inner">
+      <svg viewBox="0 0 64 64" class="cut-svg" fill="currentColor" aria-hidden="true">
+        <path d="M56 14c-6 1-11 4-14 9l-5-7c-2 6-5 10-10 12-5-2-9-6-11-11-2 6-1 12 3 17-5 0-9-2-13-5 1 7 6 13 13 15-4 3-9 4-14 4 7 6 17 8 27 5 11-3 19-12 22-24 1-5 1-10 2-15zm-16 14a3 3 0 1 1 0 6 3 3 0 0 1 0-6z" />
+      </svg>
+      <div>
+        <p class="cut-sub">DRAGON FIRE ATTACK</p>
+        <h2 class="cut-title">파이어 어택!!</h2>
+      </div>
+    </div>
+  </div>
 </div>
 
-<div id="camWrap">
+<div id="previewBox">
   <video id="cam" playsinline muted autoplay></video>
-  <canvas id="dbg"></canvas>
+  <canvas id="overlay"></canvas>
 </div>
 
 <div id="dock">
-  <button id="dockToggle" type="button">메뉴 접기</button>
+  <div class="dock-top">
+    <button type="button" class="btn-pill" id="toggleDock">메뉴 접기</button>
+    <button type="button" id="ultArmBtn">🔥 궁극기 장전</button>
+  </div>
   <div id="dockPanel">
-    <div class="seg" id="handSeg">
-      <button type="button" data-hand="right" class="active">오른손</button>
-      <button type="button" data-hand="left">왼손</button>
+    <div id="handControls">
+      <div class="seg">
+        <button type="button" id="handRightBtn" class="active">오른손</button>
+        <button type="button" id="handLeftBtn">왼손</button>
+      </div>
+      <label class="sens-lbl">
+        <span>감도</span>
+        <input type="range" id="sensRange" min="1.6" max="3.8" step="0.1" value="2.6" />
+        <span id="sensVal">2.6</span>
+      </label>
+      <button type="button" class="toggle-btn active" id="overlayBtn">자세 표시</button>
     </div>
-    <label class="sensLabel">
-      <span>감도</span>
-      <input id="sensInput" type="range" min="1.6" max="3.8" step="0.1" value="2.6" />
-      <span id="sensVal">2.6</span>
-    </label>
-    <button id="poseBtn" type="button" class="actBtn on">자세 표시</button>
-    <button id="muteBtn" type="button" class="actBtn">효과음</button>
-    <button id="resetBtn" type="button" class="actBtn">새 경기</button>
+    <button type="button" class="toggle-btn" id="muteBtn">효과음</button>
+    <button type="button" class="toggle-btn" id="resetBtn">새 경기</button>
   </div>
 </div>
 
-<div id="winModal" class="modal away">
-  <div class="card">
-    <h2 id="winTitle">승리했습니다</h2>
-    <p id="winScore" style="font-size:28px;font-weight:800;color:#5eead4;font-variant-numeric:tabular-nums"></p>
-    <p id="winSub"></p>
-    <div class="btnCol">
-      <button id="againBtn" type="button" class="primaryBtn">다시 경기하기</button>
-    </div>
+<div id="winnerModal">
+  <div class="modal-card">
+    <h2 id="winnerTitle">승리했습니다</h2>
+    <p class="modal-score" id="winnerScore">0 : 0</p>
+    <p class="modal-best" id="winnerBest">최고 랠리 0회</p>
+    <button type="button" class="modal-btn" id="rematchBtn">다시 경기하기</button>
   </div>
 </div>
 
-<div id="startModal" class="modal">
-  <div class="card">
+<div id="startScreen">
+  <div class="start-card">
     <h1>셀카 탁구</h1>
-    <p>전면 카메라로 <b>한 손</b>의 움직임을 실시간 추적해 3D 라켓을 조종합니다. 11점을 먼저 얻으면 승리합니다.</p>
-    <div id="startErr"></div>
-    <div class="btnCol">
-      <button id="goCam" type="button" class="primaryBtn">카메라로 시작하기</button>
-      <button id="goTouch" type="button" class="secondaryBtn">마우스 / 터치로 바로 하기</button>
+    <p class="start-desc">한 손의 움직임과 휘두르는 속도에 따라 세기와 방향이 결정됩니다. 랠리 10회마다 충전되는 궁극기는 주먹을 쥐면 파이어 어택으로 발동됩니다.</p>
+    <div id="startError"></div>
+    <div class="start-btns">
+      <button type="button" class="btn-primary" id="btnCamera">카메라로 시작하기</button>
+      <button type="button" class="btn-secondary" id="btnPointer">마우스 / 터치로 바로 하기</button>
     </div>
-    <div class="fine">밝은 곳에서 한쪽 팔·손이 보이게 서면 가장 잘 인식됩니다<br>영상은 서버로 전송되지 않고 브라우저 내부에서만 처리됩니다</div>
+    <p class="start-fine">밝은 조명 아래에서 한쪽 손·팔이 보이도록 움직여 주세요 · 11점 선승제</p>
   </div>
 </div>
 
 <script type="importmap">
-{
-  "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-  }
-}
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
 
 <script type="module">
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as THREE from "three";
 
 const clamp = THREE.MathUtils.clamp;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -328,813 +293,1342 @@ const BALL_R = 0.04;
 const GRAV = 9.4;
 const REST = 0.78;
 const WIN_SCORE = 11;
+const ULT_MAX = 10;
 
-/* ── DOM ── */
-const canvas = document.getElementById('gl');
-const camWrap = document.getElementById('camWrap');
-const video = document.getElementById('cam');
-const dbgCanvas = document.getElementById('dbg');
-const dbgCtx = dbgCanvas.getContext('2d');
-const elMe = document.getElementById('me');
-const elAi = document.getElementById('ai');
-const elMeta = document.getElementById('meta');
-const elMsg = document.getElementById('msg');
-const errBanner = document.getElementById('errBanner');
-const dock = document.getElementById('dock');
-const dockToggle = document.getElementById('dockToggle');
-const dockPanel = document.getElementById('dockPanel');
-const handSeg = document.getElementById('handSeg');
-const sensInput = document.getElementById('sensInput');
-const sensVal = document.getElementById('sensVal');
-const poseBtn = document.getElementById('poseBtn');
-const muteBtn = document.getElementById('muteBtn');
-const resetBtn = document.getElementById('resetBtn');
-const startModal = document.getElementById('startModal');
-const startErr = document.getElementById('startErr');
-const goCam = document.getElementById('goCam');
-const goTouch = document.getElementById('goTouch');
-const winModal = document.getElementById('winModal');
-const winTitle = document.getElementById('winTitle');
-const winScore = document.getElementById('winScore');
-const winSub = document.getElementById('winSub');
-const againBtn = document.getElementById('againBtn');
+const POSE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const HAND_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
-/* ── Web Audio 효과음 ── */
-let audioCtx = null;
-let muted = false;
-function unlockAudio() {
-  if (!audioCtx) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx) audioCtx = new Ctx();
+const VISION_CDNS = [
+  {
+    name: "jsdelivr-0.10.14",
+    mjs: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs",
+    wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  },
+  {
+    name: "unpkg-0.10.14",
+    mjs: "https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs",
+    wasm: "https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm"
+  },
+  {
+    name: "jsdelivr-1.3.0",
+    mjs: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs",
+    wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm"
+  },
+  {
+    name: "unpkg-1.3.0",
+    mjs: "https://unpkg.com/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs",
+    wasm: "https://unpkg.com/@mediapipe/tasks-vision@1.3.0/wasm"
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
-}
-function playTone(f1, f2, dur, type, vol) {
-  if (muted || !audioCtx || audioCtx.state !== 'running') return;
-  const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(f1, now);
-  osc.frequency.exponentialRampToValueAtTime(f2, now + dur);
-  gain.gain.setValueAtTime(vol, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-  osc.start(now);
-  osc.stop(now + dur + 0.01);
-}
-const sfxHit = (s = 1) => playTone(280 + Math.min(s, 2) * 110, 110, 0.065, 'triangle', Math.min(0.26, 0.12 + s * 0.06));
-const sfxBounce = (s = 1) => playTone(920, 540, 0.045, 'sine', Math.min(0.2, 0.06 + s * 0.05));
-const sfxNet = () => playTone(190, 85, 0.08, 'sine', 0.14);
-const sfxPoint = (won) => {
-  const notes = won ? [523.25, 659.25] : [311.13, 246.94];
-  notes.forEach((f, i) => setTimeout(() => playTone(f, f * 0.99, 0.15, 'sine', 0.11), i * 90));
+];
+
+const TORSO_LINKS = [[11,12],[11,23],[12,24],[23,24]];
+const RIGHT_ARM_LINKS = [[12,14],[14,16],[16,18],[16,20],[16,22]];
+const LEFT_ARM_LINKS = [[11,13],[13,15],[15,17],[15,19],[15,21]];
+const HAND_LINKS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+const dom = {
+  glWrap: document.getElementById("gl-wrap"),
+  hud: document.getElementById("hud"),
+  meScore: document.getElementById("meScore"),
+  aiScore: document.getElementById("aiScore"),
+  ultLabel: document.getElementById("ultLabel"),
+  ultFill: document.getElementById("ultFill"),
+  swingWrap: document.getElementById("swingWrap"),
+  swingPct: document.getElementById("swingPct"),
+  subInfo: document.getElementById("subInfo"),
+  banner: document.getElementById("banner"),
+  diagErr: document.getElementById("diagErr"),
+  cutscene: document.getElementById("cutscene"),
+  previewBox: document.getElementById("previewBox"),
+  video: document.getElementById("cam"),
+  overlay: document.getElementById("overlay"),
+  dock: document.getElementById("dock"),
+  toggleDock: document.getElementById("toggleDock"),
+  ultArmBtn: document.getElementById("ultArmBtn"),
+  dockPanel: document.getElementById("dockPanel"),
+  handControls: document.getElementById("handControls"),
+  handRightBtn: document.getElementById("handRightBtn"),
+  handLeftBtn: document.getElementById("handLeftBtn"),
+  sensRange: document.getElementById("sensRange"),
+  sensVal: document.getElementById("sensVal"),
+  overlayBtn: document.getElementById("overlayBtn"),
+  muteBtn: document.getElementById("muteBtn"),
+  resetBtn: document.getElementById("resetBtn"),
+  winnerModal: document.getElementById("winnerModal"),
+  winnerTitle: document.getElementById("winnerTitle"),
+  winnerScore: document.getElementById("winnerScore"),
+  winnerBest: document.getElementById("winnerBest"),
+  rematchBtn: document.getElementById("rematchBtn"),
+  startScreen: document.getElementById("startScreen"),
+  startError: document.getElementById("startError"),
+  btnCamera: document.getElementById("btnCamera"),
+  btnPointer: document.getElementById("btnPointer")
 };
 
-/* ── Three.js 씬 ── */
-const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+class SoundEngine {
+  constructor() { this.ctx = null; this.muted = false; }
+  setMuted(m) { this.muted = m; }
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+  }
+  playPaddleHit(strength = 1) {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(280 + Math.min(strength, 2) * 110, now);
+    o.frequency.exponentialRampToValueAtTime(110, now + 0.065);
+    g.gain.setValueAtTime(Math.min(0.28, 0.12 + strength * 0.07), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(now); o.stop(now + 0.075);
+  }
+  playTableBounce(intensity = 1) {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(920, now);
+    o.frequency.exponentialRampToValueAtTime(540, now + 0.045);
+    g.gain.setValueAtTime(Math.min(0.22, 0.06 + intensity * 0.06), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(now); o.stop(now + 0.055);
+  }
+  playNetClip() {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(190, now);
+    o.frequency.exponentialRampToValueAtTime(85, now + 0.08);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(now); o.stop(now + 0.09);
+  }
+  playPoint(won) {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const notes = won ? [523.25, 659.25] : [311.13, 246.94];
+    notes.forEach((f, i) => {
+      const t = now + i * 0.09;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      o.connect(g); g.connect(this.ctx.destination);
+      o.start(t); o.stop(t + 0.17);
+    });
+  }
+  playUltReady() {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    [587.33, 880].forEach((f, i) => {
+      const t = now + i * 0.07;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = "triangle"; o.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g); g.connect(this.ctx.destination);
+      o.start(t); o.stop(t + 0.19);
+    });
+  }
+  playDragonCutscene() {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const roar = this.ctx.createOscillator(), rg = this.ctx.createGain();
+    roar.type = "sawtooth";
+    roar.frequency.setValueAtTime(145, now);
+    roar.frequency.exponentialRampToValueAtTime(62, now + 0.55);
+    rg.gain.setValueAtTime(0.001, now);
+    rg.gain.linearRampToValueAtTime(0.26, now + 0.06);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    roar.connect(rg); rg.connect(this.ctx.destination);
+    roar.start(now); roar.stop(now + 0.68);
+
+    const rise = this.ctx.createOscillator(), rsg = this.ctx.createGain();
+    rise.type = "triangle";
+    rise.frequency.setValueAtTime(220, now);
+    rise.frequency.exponentialRampToValueAtTime(880, now + 0.42);
+    rsg.gain.setValueAtTime(0.14, now);
+    rsg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    rise.connect(rsg); rsg.connect(this.ctx.destination);
+    rise.start(now); rise.stop(now + 0.5);
+  }
+  playUltimate() {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const p = this.ctx.createOscillator(), pg = this.ctx.createGain();
+    p.type = "sawtooth";
+    p.frequency.setValueAtTime(220, now);
+    p.frequency.exponentialRampToValueAtTime(55, now + 0.28);
+    pg.gain.setValueAtTime(0.32, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    p.connect(pg); pg.connect(this.ctx.destination);
+    p.start(now); p.stop(now + 0.31);
+
+    const s = this.ctx.createOscillator(), sg = this.ctx.createGain();
+    s.type = "triangle";
+    s.frequency.setValueAtTime(340, now);
+    s.frequency.exponentialRampToValueAtTime(1120, now + 0.22);
+    sg.gain.setValueAtTime(0.18, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    s.connect(sg); sg.connect(this.ctx.destination);
+    s.start(now); s.stop(now + 0.25);
+  }
+}
+
+const EMBER_COUNT = 44;
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+const _targetQuat = new THREE.Quaternion();
+const _lookMat = new THREE.Matrix4();
+const _up = new THREE.Vector3(0, 1, 0);
+const _zeroVec = new THREE.Vector3(0, 0, 0);
+
+class FireDragon {
+  constructor(scene) {
+    this.root = new THREE.Group();
+    this.dragonGroup = new THREE.Group();
+    this.headGroup = new THREE.Group();
+    this.jawGroup = new THREE.Group();
+    this.leftWing = new THREE.Group();
+    this.rightWing = new THREE.Group();
+    this.spineSegments = [];
+    this.embers = [];
+    this.mode = "idle";
+    this.elapsed = 0;
+    this.soarTimer = 0;
+    this.emitCursor = 0;
+    this.emitAcc = 0;
+    this.pos = new THREE.Vector3(0, 1.1, 1.3);
+    this.vel = new THREE.Vector3(0, 0, -5);
+    this.scaleVec = new THREE.Vector3(1, 1, 1);
+
+    this.root.add(this.dragonGroup);
+    this.dragonGroup.visible = false;
+
+    const scaleMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, emissiveIntensity: 0.7, roughness: 0.35, metalness: 0.35 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.55, roughness: 0.5, metalness: 0.2 });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.75 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.65, roughness: 0.6, metalness: 0.1, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.085, 0.16), scaleMat);
+    cranium.position.set(0, 0.015, 0);
+    this.headGroup.add(cranium);
+
+    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.14, 6), scaleMat);
+    snout.rotation.x = -Math.PI / 2;
+    snout.position.set(0, 0.012, -0.13);
+    this.headGroup.add(snout);
+
+    const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.14), bellyMat);
+    lowerJaw.position.set(0, -0.015, -0.065);
+    this.jawGroup.position.set(0, -0.025, -0.02);
+    this.jawGroup.add(lowerJaw);
+    this.headGroup.add(this.jawGroup);
+
+    const hornGeo = new THREE.ConeGeometry(0.018, 0.17, 6);
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(hornGeo, hornMat);
+      horn.position.set(sx * 0.044, 0.068, 0.07);
+      horn.rotation.set(0.85, 0, -sx * 0.25);
+      this.headGroup.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), eyeMat);
+      eye.position.set(sx * 0.048, 0.032, -0.055);
+      this.headGroup.add(eye);
+    }
+
+    const crestGeo = new THREE.ConeGeometry(0.024, 0.11, 5);
+    for (let i = 0; i < 3; i++) {
+      const crest = new THREE.Mesh(crestGeo, hornMat);
+      crest.position.set(0, 0.065 - i * 0.012, 0.03 + i * 0.045);
+      crest.rotation.x = 0.72;
+      this.headGroup.add(crest);
+    }
+    this.dragonGroup.add(this.headGroup);
+
+    const segGeo = new THREE.OctahedronGeometry(0.072, 1);
+    const spikeGeo = new THREE.ConeGeometry(0.018, 0.075, 4);
+    for (let i = 0; i < 11; i++) {
+      const t = i / 10;
+      const seg = new THREE.Mesh(segGeo, i % 2 === 0 ? scaleMat : bellyMat);
+      const s = THREE.MathUtils.lerp(1.0, 0.22, t);
+      seg.scale.set(s, s * 0.9, s * 1.35);
+      seg.position.set(0, 0, 0.14 + i * 0.095);
+      if (i < 9) {
+        const spike = new THREE.Mesh(spikeGeo, hornMat);
+        spike.position.set(0, 0.065, 0);
+        spike.rotation.x = 0.4;
+        seg.add(spike);
+      }
+      this.spineSegments.push(seg);
+      this.dragonGroup.add(seg);
+    }
+
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0);
+    wingShape.lineTo(0.42, 0.18);
+    wingShape.lineTo(0.56, 0.02);
+    wingShape.lineTo(0.36, -0.06);
+    wingShape.lineTo(0.24, -0.14);
+    wingShape.lineTo(0.11, -0.07);
+    wingShape.closePath();
+
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1 });
+    const sparGeo = new THREE.CylinderGeometry(0.009, 0.006, 0.45, 6);
+
+    const rMem = new THREE.Mesh(wingGeo, wingMat);
+    rMem.rotation.x = -Math.PI / 2;
+    const rSpar = new THREE.Mesh(sparGeo, hornMat);
+    rSpar.rotation.z = -Math.PI / 2 + 0.35;
+    rSpar.position.set(0.21, 0.01, -0.08);
+    this.rightWing.add(rMem, rSpar);
+    this.rightWing.position.set(0.04, 0.04, 0.18);
+
+    const lMem = new THREE.Mesh(wingGeo, wingMat);
+    lMem.rotation.x = -Math.PI / 2;
+    lMem.scale.x = -1;
+    const lSpar = new THREE.Mesh(sparGeo, hornMat);
+    lSpar.rotation.z = Math.PI / 2 - 0.35;
+    lSpar.position.set(-0.21, 0.01, -0.08);
+    this.leftWing.add(lMem, lSpar);
+    this.leftWing.position.set(-0.04, 0.04, 0.18);
+
+    this.dragonGroup.add(this.rightWing, this.leftWing);
+
+    const emberGeo = new THREE.OctahedronGeometry(0.032, 0);
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
+    this.emberMesh = new THREE.InstancedMesh(emberGeo, emberMat, EMBER_COUNT);
+    this.emberMesh.frustumCulled = false;
+
+    for (let i = 0; i < EMBER_COUNT; i++) {
+      this.embers.push({ active: false, life: 0, maxLife: 0.4, x: 0, y: -10, z: 0, vx: 0, vy: 0, vz: 0, scale: 0 });
+      _dummy.position.set(0, -10, 0);
+      _dummy.scale.setScalar(0.001);
+      _dummy.updateMatrix();
+      this.emberMesh.setMatrixAt(i, _dummy.matrix);
+      _color.setHex(0xfbbf24);
+      this.emberMesh.setColorAt(i, _color);
+    }
+    this.emberMesh.instanceMatrix.needsUpdate = true;
+    if (this.emberMesh.instanceColor) this.emberMesh.instanceColor.needsUpdate = true;
+    this.root.add(this.emberMesh);
+    scene.add(this.root);
+  }
+
+  startSummon(paddlePos) {
+    this.mode = "summon";
+    this.elapsed = 0;
+    this.soarTimer = 0;
+    this.dragonGroup.visible = true;
+    this.pos.set(paddlePos.x, paddlePos.y + 0.18, paddlePos.z - 0.14);
+    this.dragonGroup.position.copy(this.pos);
+    this.dragonGroup.scale.setScalar(0.15);
+    this.dragonGroup.rotation.set(0.15, 0, 0);
+    this.spawnBurst(this.pos, 18, 1.8);
+  }
+  launchFlight(ballPos, ballVel) {
+    this.mode = "fly";
+    this.elapsed = 0;
+    this.dragonGroup.visible = true;
+    this.pos.copy(ballPos);
+    this.vel.copy(ballVel);
+    this.dragonGroup.scale.setScalar(0.95);
+    this.spawnBurst(this.pos, 20, 2.5);
+  }
+  soarAway() {
+    if (this.mode !== "fly") return;
+    this.mode = "soar";
+    this.soarTimer = 0.72;
+    this.vel.set(this.vel.x * 0.4, 3.6, -4.4);
+  }
+  triggerImpactBurst(pos) { this.spawnBurst(pos, 24, 3.2); }
+  reset() {
+    this.mode = "idle";
+    this.dragonGroup.visible = false;
+    for (let i = 0; i < EMBER_COUNT; i++) this.embers[i].active = false;
+    this.updateEmberInstances(0);
+  }
+  spawnEmber(x, y, z, vx, vy, vz, scale, maxLife) {
+    const p = this.embers[this.emitCursor];
+    this.emitCursor = (this.emitCursor + 1) % EMBER_COUNT;
+    p.active = true; p.life = maxLife; p.maxLife = maxLife;
+    p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.scale = scale;
+  }
+  spawnBurst(origin, count, speed) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const pitch = (Math.random() - 0.25) * 1.4;
+      const spd = speed * (0.45 + Math.random() * 0.75);
+      this.spawnEmber(
+        origin.x + (Math.random() - 0.5) * 0.08,
+        origin.y + (Math.random() - 0.5) * 0.08,
+        origin.z + (Math.random() - 0.5) * 0.08,
+        Math.cos(a) * spd, Math.sin(pitch) * spd + 0.6, Math.sin(a) * spd,
+        0.7 + Math.random() * 0.9, 0.32 + Math.random() * 0.25
+      );
+    }
+  }
+  update(dt, ballPos, ballVel, paddlePos) {
+    this.elapsed += dt;
+    if (this.mode === "summon") {
+      const grow = Math.min(1, this.elapsed / 0.28);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      this.dragonGroup.scale.setScalar(0.2 + ease * 0.85);
+      const swirl = Math.sin(this.elapsed * 9) * 0.12;
+      this.pos.set(paddlePos.x + swirl, paddlePos.y + 0.22 + ease * 0.24 + Math.sin(this.elapsed * 12) * 0.04, paddlePos.z - 0.16 - ease * 0.18);
+      this.dragonGroup.position.copy(this.pos);
+      this.dragonGroup.rotation.set(0.18 - ease * 0.1, swirl * 0.8, -swirl * 1.1);
+      this.jawGroup.rotation.x = 0.55 + Math.sin(this.elapsed * 26) * 0.12;
+      const flap = Math.sin(this.elapsed * 16) * 0.55 + 0.2;
+      this.rightWing.rotation.z = flap; this.leftWing.rotation.z = -flap;
+      for (let i = 0; i < this.spineSegments.length; i++) {
+        const seg = this.spineSegments[i], phase = this.elapsed * 14 - i * 0.55;
+        seg.position.x = Math.sin(phase) * (0.04 + i * 0.012);
+        seg.position.y = Math.cos(phase * 0.8) * 0.03 - i * 0.01;
+      }
+      this.emitAcc += dt * 45;
+      while (this.emitAcc >= 1) {
+        this.emitAcc -= 1;
+        this.spawnEmber(this.pos.x + (Math.random() - 0.5) * 0.08, this.pos.y - 0.02, this.pos.z - 0.18,
+          (Math.random() - 0.5) * 1.1, 0.4 + Math.random() * 0.9, -1.6 - Math.random() * 1.8, 0.9 + Math.random() * 0.7, 0.28 + Math.random() * 0.15);
+      }
+    } else if (this.mode === "fly") {
+      this.pos.copy(ballPos); this.pos.y += 0.05; this.vel.copy(ballVel);
+      this.dragonGroup.position.copy(this.pos);
+      _lookMat.lookAt(_zeroVec, this.vel, _up);
+      _targetQuat.setFromRotationMatrix(_lookMat);
+      this.dragonGroup.quaternion.copy(_targetQuat);
+      this.dragonGroup.rotateY(Math.PI);
+      this.dragonGroup.rotateZ(clamp(-this.vel.x * 0.08, -0.45, 0.45));
+      this.jawGroup.rotation.x = 0.42 + Math.sin(this.elapsed * 30) * 0.1;
+      const flap = Math.sin(this.elapsed * 26) * 0.78;
+      this.rightWing.rotation.z = flap; this.leftWing.rotation.z = -flap;
+      for (let i = 0; i < this.spineSegments.length; i++) {
+        const seg = this.spineSegments[i], phase = this.elapsed * 22 - i * 0.65;
+        seg.position.x = Math.sin(phase) * (0.025 + i * 0.008);
+        seg.position.y = Math.cos(phase) * 0.022;
+      }
+      this.emitAcc += dt * 75;
+      while (this.emitAcc >= 1) {
+        this.emitAcc -= 1;
+        this.spawnEmber(this.pos.x + (Math.random() - 0.5) * 0.08, this.pos.y + (Math.random() - 0.5) * 0.08, this.pos.z + 0.1,
+          -this.vel.x * 0.15 + (Math.random() - 0.5) * 0.9, 0.35 + Math.random() * 0.8, -this.vel.z * 0.12 + (Math.random() - 0.5) * 0.6,
+          0.8 + Math.random() * 0.8, 0.26 + Math.random() * 0.16);
+      }
+    } else if (this.mode === "soar") {
+      this.soarTimer -= dt;
+      this.pos.addScaledVector(this.vel, dt);
+      this.vel.y += 2.8 * dt;
+      this.dragonGroup.position.copy(this.pos);
+      _lookMat.lookAt(_zeroVec, this.vel, _up);
+      _targetQuat.setFromRotationMatrix(_lookMat);
+      this.dragonGroup.quaternion.copy(_targetQuat);
+      this.dragonGroup.rotateY(Math.PI);
+      this.dragonGroup.scale.setScalar(clamp(this.soarTimer / 0.72, 0.01, 0.95));
+      const flap = Math.sin(this.elapsed * 22) * 0.65;
+      this.rightWing.rotation.z = flap; this.leftWing.rotation.z = -flap;
+      for (let i = 0; i < this.spineSegments.length; i++) {
+        const seg = this.spineSegments[i], phase = this.elapsed * 20 - i * 0.65;
+        seg.position.x = Math.sin(phase) * (0.03 + i * 0.01);
+        seg.position.y = Math.cos(phase) * 0.025;
+      }
+      if (this.soarTimer <= 0) { this.mode = "idle"; this.dragonGroup.visible = false; }
+    }
+    this.updateEmberInstances(dt);
+  }
+  updateEmberInstances(dt) {
+    let anyChanged = false;
+    for (let i = 0; i < EMBER_COUNT; i++) {
+      const p = this.embers[i];
+      if (!p.active) {
+        _dummy.position.set(0, -10, 0); _dummy.scale.setScalar(0.0001); _dummy.updateMatrix();
+        this.emberMesh.setMatrixAt(i, _dummy.matrix); continue;
+      }
+      anyChanged = true; p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        _dummy.position.set(0, -10, 0); _dummy.scale.setScalar(0.0001); _dummy.updateMatrix();
+        this.emberMesh.setMatrixAt(i, _dummy.matrix); continue;
+      }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vy += 1.2 * dt;
+      const ratio = p.life / p.maxLife;
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(this.elapsed * 4 + i, this.elapsed * 3, 0);
+      this.scaleVec.setScalar(Math.max(0.001, p.scale * ratio));
+      _dummy.scale.copy(this.scaleVec); _dummy.updateMatrix();
+      this.emberMesh.setMatrixAt(i, _dummy.matrix);
+      _color.setHex(ratio > 0.65 ? 0xfef08a : ratio > 0.3 ? 0xf97316 : 0xdc2626);
+      this.emberMesh.setColorAt(i, _color);
+    }
+    if (anyChanged || this.mode !== "idle") {
+      this.emberMesh.instanceMatrix.needsUpdate = true;
+      if (this.emberMesh.instanceColor) this.emberMesh.instanceColor.needsUpdate = true;
+    }
+  }
+}
+
+class ArmVisionTracker {
+  constructor() {
+    this.fileset = null; this.poseLM = null; this.handLM = null;
+    this.poseLandmarker = null; this.handLandmarker = null;
+    this.poseDelegate = "GPU"; this.handDelegate = "GPU";
+    this.poseErrs = 0; this.handErrs = 0;
+    this.fallingPose = false; this.fallingHand = false;
+    this.lastVideoTime = -1; this.lastDetectAt = 0; this.lastHandProbeAt = 0;
+    this.mpTimestamp = 0; this.detectStamps = []; this.rateHz = 0;
+    this.poseSeenAt = 0; this.handSeenAt = 0; this.picked = null;
+    this.smoothX = null; this.smoothY = null; this.smoothZ = null;
+    this.fistStreak = 0; this.isFistState = false; this.activeSide = "right";
+    this.ready = false; this.loading = false;
+    this.modelLabel = "대기 중"; this.errorMessage = null;
+    this.blobUrls = [];
+    this.cachedPoseUrl = POSE_MODEL_URL;
+    this.cachedHandUrl = HAND_MODEL_URL;
+  }
+  clearGlobals() {
+    try { delete window.Module; delete window.ModuleFactory; }
+    catch { window.Module = undefined; window.ModuleFactory = undefined; }
+  }
+  formatErr(err) {
+    if (err instanceof Error) return err.message;
+    if (typeof Event !== "undefined" && err instanceof Event) return "WASM 스크립트 로드 실패";
+    return String(err);
+  }
+  async cacheModel(url) {
+    try {
+      const res = await fetch(url, { mode: "cors" });
+      if (!res.ok) return url;
+      const blob = await res.blob();
+      if (blob.size === 0) return url;
+      const obj = URL.createObjectURL(blob);
+      this.blobUrls.push(obj);
+      return obj;
+    } catch { return url; }
+  }
+  async init() {
+    if (this.ready || this.loading) return;
+    this.loading = true; this.errorMessage = null;
+    const errs = [];
+    try {
+      const [pUrl, hUrl] = await Promise.all([
+        this.cacheModel(POSE_MODEL_URL),
+        this.cacheModel(HAND_MODEL_URL)
+      ]);
+      this.cachedPoseUrl = pUrl;
+      this.cachedHandUrl = hUrl;
+
+      for (const cdn of VISION_CDNS) {
+        try {
+          const mod = await import(cdn.mjs);
+          this.FilesetResolver = mod.FilesetResolver;
+          this.PoseLandmarker = mod.PoseLandmarker;
+          this.HandLandmarker = mod.HandLandmarker;
+          this.fileset = await mod.FilesetResolver.forVisionTasks(cdn.wasm);
+
+          await this.createPose("GPU", pUrl, errs);
+          await this.createHand("GPU", hUrl, errs);
+
+          if (this.poseLandmarker || this.handLandmarker) {
+            this.ready = true;
+            this.updateLabel();
+            return;
+          }
+        } catch (err) {
+          errs.push(cdn.name + ": " + this.formatErr(err));
+        }
+      }
+      throw new Error(errs.slice(-2).join(" / ") || "모델 로드 실패");
+    } catch (err) {
+      this.errorMessage = this.formatErr(err);
+      this.modelLabel = "인식 실패";
+      throw err;
+    } finally { this.loading = false; }
+  }
+  async createPose(pref, modelPath = this.cachedPoseUrl, errs = null) {
+    if (!this.fileset || !this.PoseLandmarker) return;
+    const delegates = pref === "GPU" ? ["GPU", "CPU"] : ["CPU"];
+    for (const d of delegates) {
+      try {
+        if (this.poseLandmarker) this.poseLandmarker.close();
+        this.clearGlobals();
+        this.poseLandmarker = await this.PoseLandmarker.createFromOptions(this.fileset, {
+          baseOptions: { modelAssetPath: modelPath, delegate: d },
+          runningMode: "VIDEO", numPoses: 1,
+          minPoseDetectionConfidence: 0.3, minPosePresenceConfidence: 0.3, minTrackingConfidence: 0.3
+        });
+        this.poseDelegate = d; this.poseErrs = 0; this.updateLabel(); return;
+      } catch (err) {
+        errs?.push("Pose(" + d + "): " + this.formatErr(err));
+      }
+    }
+    this.poseLandmarker = null;
+  }
+  async createHand(pref, modelPath = this.cachedHandUrl, errs = null) {
+    if (!this.fileset || !this.HandLandmarker) return;
+    const delegates = pref === "GPU" ? ["GPU", "CPU"] : ["CPU"];
+    for (const d of delegates) {
+      try {
+        if (this.handLandmarker) this.handLandmarker.close();
+        this.clearGlobals();
+        this.handLandmarker = await this.HandLandmarker.createFromOptions(this.fileset, {
+          baseOptions: { modelAssetPath: modelPath, delegate: d },
+          runningMode: "VIDEO", numHands: 1,
+          minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3
+        });
+        this.handDelegate = d; this.handErrs = 0; this.updateLabel(); return;
+      } catch (err) {
+        errs?.push("Hand(" + d + "): " + this.formatErr(err));
+      }
+    }
+    this.handLandmarker = null;
+  }
+  updateLabel() {
+    if (this.handLandmarker && this.poseLandmarker) this.modelLabel = "손(" + this.handDelegate + ")+포즈(" + this.poseDelegate + ")";
+    else if (this.handLandmarker) this.modelLabel = "손(" + this.handDelegate + ")";
+    else if (this.poseLandmarker) this.modelLabel = "포즈(" + this.poseDelegate + ")";
+    else this.modelLabel = "모델 없음";
+  }
+  nextTs() {
+    const ms = Math.round(performance.now());
+    this.mpTimestamp = Math.max(this.mpTimestamp + 1, ms);
+    return this.mpTimestamp;
+  }
+  smooth(rx, ry, rz) {
+    if (this.smoothX === null) { this.smoothX = rx; this.smoothY = ry; this.smoothZ = rz; return { x: rx, y: ry, z: rz }; }
+    const delta = Math.hypot(rx - this.smoothX, ry - this.smoothY);
+    const alpha = Math.min(0.92, 0.28 + delta * 9.5);
+    this.smoothX += (rx - this.smoothX) * alpha;
+    this.smoothY += (ry - this.smoothY) * alpha;
+    this.smoothZ += (rz - this.smoothZ) * Math.min(0.65, alpha);
+    return { x: this.smoothX, y: this.smoothY, z: this.smoothZ };
+  }
+  checkFist(lm) {
+    const wrist = lm[0], mid = lm[9];
+    if (!wrist || !mid) return false;
+    const palm = Math.hypot(mid.x - wrist.x, mid.y - wrist.y);
+    if (palm < 0.02) return false;
+    let curled = 0;
+    for (const [tipI, pipI, mcpI] of [[8,6,5],[12,10,9],[16,14,13],[20,18,17]]) {
+      const tip = lm[tipI], pip = lm[pipI], mcp = lm[mcpI];
+      if (!tip || !pip || !mcp) continue;
+      if (Math.hypot(tip.x - wrist.x, tip.y - wrist.y) < Math.hypot(pip.x - wrist.x, pip.y - wrist.y) * 1.08 ||
+          Math.hypot(tip.x - mcp.x, tip.y - mcp.y) < palm * 0.62) curled++;
+    }
+    this.fistStreak = curled >= 3 ? Math.min(4, this.fistStreak + 1) : Math.max(0, this.fistStreak - 1);
+    this.isFistState = this.fistStreak >= 2;
+    return this.isFistState;
+  }
+  vis(p) {
+    if (!p) return -1;
+    const inF = p.x >= -0.05 && p.x <= 1.05 && p.y >= -0.05 && p.y <= 1.05;
+    const v = p.visibility ?? 1;
+    return inF ? v : v * 0.15;
+  }
+  pickFromPose(lm, side) {
+    const w = side === "right" ? lm[16] : lm[15];
+    const idx = side === "right" ? lm[20] : lm[19];
+    const e = side === "right" ? lm[14] : lm[13];
+    const s = side === "right" ? lm[12] : lm[11];
+    const lbl = side === "right" ? "오른팔" : "왼팔";
+    if (this.vis(idx) > 0.16 && this.vis(w) > 0.14) {
+      return { x: w.x * 0.65 + idx.x * 0.35, y: w.y * 0.65 + idx.y * 0.35, z: w.z ?? 0, name: lbl + " 손", isFist: false };
+    }
+    if (this.vis(w) > 0.14) return { x: w.x, y: w.y, z: w.z ?? 0, name: lbl + " 손목", isFist: false };
+    if (this.vis(e) > 0.16 && s && (s.visibility ?? 1) > 0.14) {
+      const ex = e.x + (e.x - s.x) * 0.55, ey = e.y + (e.y - s.y) * 0.55;
+      if (ex >= -0.1 && ex <= 1.1 && ey >= -0.1 && ey <= 1.1) return { x: ex, y: ey, z: e.z ?? 0, name: lbl + " 팔꿈치", isFist: false };
+    }
+    return null;
+  }
+  detect(video, side) {
+    const now = performance.now();
+    if (!this.ready || video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.paused) return { point: null, timestamp: 0 };
+    if (video.currentTime > 0 && video.currentTime === this.lastVideoTime) return { point: null, timestamp: 0 };
+    if (now - this.lastDetectAt < 16) return { point: null, timestamp: 0 };
+    this.lastVideoTime = video.currentTime; this.lastDetectAt = now; this.activeSide = side;
+
+    let pick = null;
+    const handRecent = now - this.handSeenAt < 220;
+    const probeHand = handRecent || now - this.lastHandProbeAt > 140;
+
+    if (probeHand && this.handLandmarker && !this.fallingHand) {
+      this.lastHandProbeAt = now;
+      try {
+        const res = this.handLandmarker.detectForVideo(video, this.nextTs());
+        this.handErrs = 0;
+        const h = res?.landmarks?.[0];
+        if (h) {
+          this.handLM = h; this.handSeenAt = now;
+          const palm = h[9] || h[0];
+          if (palm) {
+            const fist = this.checkFist(h);
+            const sm = this.smooth(palm.x, palm.y, palm.z ?? 0);
+            pick = { x: sm.x, y: sm.y, z: sm.z, name: fist ? "✊ 주먹(궁극기)" : (side === "right" ? "오른손" : "왼손") + " 추적", isFist: fist };
+          }
+        } else if (now - this.handSeenAt > 350) {
+          this.handLM = null; this.fistStreak = 0; this.isFistState = false;
+        }
+      } catch {
+        this.handErrs++;
+        if (this.handDelegate === "GPU" && this.handErrs >= 1) {
+          this.fallingHand = true;
+          this.createHand("CPU").finally(() => { this.fallingHand = false; });
+        }
+      }
+    }
+
+    if (!pick && this.poseLandmarker && !this.fallingPose) {
+      try {
+        const res = this.poseLandmarker.detectForVideo(video, this.nextTs());
+        this.poseErrs = 0;
+        const lm = res?.landmarks?.[0];
+        if (lm && lm.length >= 25) {
+          this.poseLM = lm; this.poseSeenAt = now;
+          const rp = this.pickFromPose(lm, side);
+          if (rp) { const sm = this.smooth(rp.x, rp.y, rp.z); pick = { ...rp, x: sm.x, y: sm.y, z: sm.z }; }
+        } else if (now - this.poseSeenAt > 350) { this.poseLM = null; }
+      } catch {
+        this.poseErrs++;
+        if (this.poseDelegate === "GPU" && this.poseErrs >= 1) {
+          this.fallingPose = true;
+          this.createPose("CPU").finally(() => { this.fallingPose = false; });
+        }
+      }
+    }
+
+    this.detectStamps.push(now);
+    while (this.detectStamps.length && this.detectStamps[0] < now - 1000) this.detectStamps.shift();
+    this.rateHz = this.detectStamps.length;
+    if (pick) { this.picked = pick; return { point: pick, timestamp: now }; }
+    if (now - Math.max(this.poseSeenAt, this.handSeenAt) > 500) {
+      this.picked = null; this.smoothX = this.smoothY = this.smoothZ = null;
+      this.isFistState = false; this.fistStreak = 0;
+    }
+    return { point: null, timestamp: 0 };
+  }
+  drawOverlay(ctx, video, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    if (w <= 2 || h <= 2) return;
+    const vw = video.videoWidth || 640, vh = video.videoHeight || 360;
+    const s = Math.max(w / vw, h / vh), dw = vw * s, dh = vh * s;
+    const ox = (w - dw) / 2, oy = (h - dh) / 2;
+    const toPx = (p) => ({ x: w - (ox + p.x * dw), y: oy + p.y * dh });
+    const now = performance.now();
+    const hasPose = this.poseLM && now - this.poseSeenAt < 800;
+    const hasHand = this.handLM && now - this.handSeenAt < 800;
+
+    if (hasPose && !hasHand) {
+      const pts = this.poseLM.map(toPx);
+      const links = this.activeSide === "right" ? RIGHT_ARM_LINKS : LEFT_ARM_LINKS;
+      const joints = this.activeSide === "right" ? [12,14,16,18,20] : [11,13,15,17,19];
+      ctx.save(); ctx.lineCap = "round";
+      ctx.lineWidth = 2; ctx.strokeStyle = "rgba(0,230,210,0.35)";
+      ctx.beginPath();
+      for (const [a,b] of TORSO_LINKS) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
+      ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,240,205,0.96)";
+      ctx.beginPath();
+      for (const [a,b] of links) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
+      ctx.stroke();
+      for (const idx of joints) {
+        ctx.beginPath(); ctx.arc(pts[idx].x, pts[idx].y, idx === 15 || idx === 16 ? 5 : 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = "#e8fff9"; ctx.fill();
+        ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(0,35,30,0.85)"; ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (hasHand) {
+      const pts = this.handLM.map(toPx);
+      ctx.save(); ctx.lineCap = "round"; ctx.lineWidth = 2.6;
+      ctx.strokeStyle = this.isFistState ? "rgba(251,191,36,0.98)" : "rgba(0,235,195,0.95)";
+      ctx.beginPath();
+      for (const [a,b] of HAND_LINKS) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
+      ctx.stroke();
+      for (const p of pts) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = this.isFistState ? "#fef3c7" : "#e8fff9"; ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (this.picked && now - Math.max(this.poseSeenAt, this.handSeenAt) < 700) {
+      const q = toPx(this.picked);
+      ctx.save();
+      ctx.strokeStyle = this.picked.isFist ? "#fbbf24" : "#ff5ec8";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(q.x, q.y, this.picked.isFist ? 14 : 10, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = this.picked.isFist ? "#fbbf24" : "#ff5ec8";
+      ctx.beginPath(); ctx.arc(q.x, q.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+const sound = new SoundEngine();
+const vision = new ArmVisionTracker();
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.domElement.style.cssText = "width:100%;height:100%;display:block";
+dom.glWrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x070e16, 0.065);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-pmrem.dispose();
-
 const camera = new THREE.PerspectiveCamera(56, 1, 0.05, 60);
-function placeCamera() {
-  const w = window.innerWidth, h = window.innerHeight;
-  const aspect = w / Math.max(h, 1);
-  camera.fov = aspect < 1
-    ? Math.min(86, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(26)) / aspect)))
-    : 56;
-  camera.aspect = aspect;
-  camera.position.set(0, 1.56, 2.86);
-  camera.lookAt(0, 0.88, -0.58);
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false);
-}
-placeCamera();
-addEventListener('resize', placeCamera);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x24303c, 1.7));
+const keyL = new THREE.DirectionalLight(0xffffff, 1.6); keyL.position.set(1.2, 3.4, 1.6); scene.add(keyL);
+const rimL = new THREE.DirectionalLight(0x9fd8ff, 0.8); rimL.position.set(-2, 1.6, -2.2); scene.add(rimL);
 
-scene.add(new THREE.HemisphereLight(0xdff0ff, 0x16222e, 1.35));
-const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.75);
-keyLight.position.set(1.6, 3.8, 1.9);
-scene.add(keyLight);
-const rimLight = new THREE.DirectionalLight(0x74c6ff, 0.85);
-rimLight.position.set(-2.2, 1.8, -2.5);
-scene.add(rimLight);
-
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(24, 24),
-  new THREE.MeshStandardMaterial({ color: 0x09111a, roughness: 0.92, metalness: 0.05 })
-);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
-
-const table = new THREE.Group();
-scene.add(table);
-const surface = new THREE.Mesh(
-  new THREE.BoxGeometry(TABLE.w, 0.05, TABLE.l),
-  new THREE.MeshStandardMaterial({ color: 0x125e46, roughness: 0.72, metalness: 0.06 })
-);
-surface.position.y = TABLE.top - 0.025;
-table.add(surface);
-
-const apron = new THREE.Mesh(
-  new THREE.BoxGeometry(TABLE.w + 0.036, 0.09, TABLE.l + 0.036),
-  new THREE.MeshStandardMaterial({ color: 0x0a2e23, roughness: 0.55, metalness: 0.25 })
-);
-apron.position.y = TABLE.top - 0.085;
-table.add(apron);
-
-const railMat = new THREE.MeshStandardMaterial({
-  color: 0xf4fffb, roughness: 0.4, emissive: 0x122b23,
-  polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
-});
-const addLine = (w, l, x, z) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.004, l), railMat);
-  m.position.set(x, TABLE.top + 0.002, z);
-  table.add(m);
-};
-addLine(TABLE.w, 0.024, 0, TABLE.l / 2 - 0.012);
-addLine(TABLE.w, 0.024, 0, -TABLE.l / 2 + 0.012);
-addLine(0.024, TABLE.l, TABLE.w / 2 - 0.012, 0);
-addLine(0.024, TABLE.l, -TABLE.w / 2 + 0.012, 0);
-addLine(0.014, TABLE.l, 0, 0);
-
-const legMat = new THREE.MeshStandardMaterial({ color: 0x1b2733, roughness: 0.35, metalness: 0.75 });
+const table = new THREE.Group(); scene.add(table);
+const feltMat = new THREE.MeshStandardMaterial({ color: 0x16684a, roughness: 0.92, metalness: 0.04 });
+const apronMat = new THREE.MeshStandardMaterial({ color: 0x0a3a29, roughness: 1 });
+const railMat = new THREE.MeshStandardMaterial({ color: 0xf4fffb, roughness: 0.45, emissive: 0x16332b });
+const legMat = new THREE.MeshStandardMaterial({ color: 0x1b2733, roughness: 0.4, metalness: 0.7 });
+const surf = new THREE.Mesh(new THREE.BoxGeometry(TABLE.w, 0.06, TABLE.l), feltMat); surf.position.y = TABLE.top - 0.03; table.add(surf);
+const apron = new THREE.Mesh(new THREE.BoxGeometry(TABLE.w + 0.03, 0.11, TABLE.l + 0.03), apronMat); apron.position.y = TABLE.top - 0.09; table.add(apron);
+const addLine = (w, l, x, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.005, l), railMat); m.position.set(x, TABLE.top + 0.003, z); table.add(m); };
+addLine(TABLE.w, 0.026, 0, TABLE.l / 2 - 0.013);
+addLine(TABLE.w, 0.026, 0, -TABLE.l / 2 + 0.013);
+addLine(0.026, TABLE.l, TABLE.w / 2 - 0.013, 0);
+addLine(0.026, TABLE.l, -TABLE.w / 2 + 0.013, 0);
+addLine(0.016, TABLE.l, 0, 0);
 const legGeo = new THREE.CylinderGeometry(0.024, 0.02, TABLE.top - 0.08, 12);
-for (const sx of [-1, 1]) {
-  for (const sz of [-1, 1]) {
-    const leg = new THREE.Mesh(legGeo, legMat);
-    leg.position.set(sx * (TABLE.w / 2 - 0.14), (TABLE.top - 0.08) / 2, sz * (TABLE.l / 2 - 0.28));
-    table.add(leg);
-  }
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  const leg = new THREE.Mesh(legGeo, legMat);
+  leg.position.set(sx * (TABLE.w / 2 - 0.14), (TABLE.top - 0.08) / 2, sz * (TABLE.l / 2 - 0.28));
+  table.add(leg);
 }
+const netW = TABLE.w + 0.14;
+const net = new THREE.Mesh(new THREE.PlaneGeometry(netW, TABLE.net), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+net.position.set(0, TABLE.top + TABLE.net / 2, 0); table.add(net);
+const netTape = new THREE.Mesh(new THREE.BoxGeometry(netW, 0.015, 0.015), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+netTape.position.set(0, TABLE.top + TABLE.net, 0); table.add(netTape);
+const postGeo = new THREE.CylinderGeometry(0.012, 0.014, TABLE.net + 0.04, 14);
+for (const sx of [-1, 1]) { const post = new THREE.Mesh(postGeo, legMat); post.position.set(sx * (netW / 2), TABLE.top + (TABLE.net + 0.01) / 2, 0); table.add(post); }
 
-const netW = TABLE.w + 0.16;
-const netMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(netW, TABLE.net),
-  new THREE.MeshStandardMaterial({ color: 0xdff5ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
-);
-netMesh.position.set(0, TABLE.top + TABLE.net / 2, 0);
-table.add(netMesh);
-
-const netTape = new THREE.Mesh(
-  new THREE.BoxGeometry(netW, 0.016, 0.014),
-  new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 })
-);
-netTape.position.set(0, TABLE.top + TABLE.net, 0);
-table.add(netTape);
-
-for (const sx of [-1, 1]) {
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, TABLE.net + 0.04, 14), legMat);
-  post.position.set(sx * (netW / 2), TABLE.top + (TABLE.net + 0.01) / 2, 0);
-  table.add(post);
-}
-
-const ballMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(BALL_R, 24, 18),
-  new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x3a3a3a, roughness: 0.3, metalness: 0.05 })
-);
-scene.add(ballMesh);
-
-const ballShadow = new THREE.Mesh(
-  new THREE.CircleGeometry(BALL_R * 1.15, 24),
-  new THREE.MeshBasicMaterial({ color: 0x02060a, transparent: true, opacity: 0.4, depthWrite: false })
-);
-ballShadow.rotation.x = -Math.PI / 2;
-scene.add(ballShadow);
-
-const bounceRing = new THREE.Mesh(
-  new THREE.RingGeometry(BALL_R * 0.65, BALL_R * 1.25, 28),
-  new THREE.MeshBasicMaterial({ color: 0x4ff0c0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
-);
-bounceRing.rotation.x = -Math.PI / 2;
-bounceRing.position.y = TABLE.top + 0.004;
-scene.add(bounceRing);
-let bounceRingLife = 0;
-
-function makePaddle(frontCol, backCol) {
+function makePaddle(rubber, back) {
   const g = new THREE.Group();
-  const f = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.105, 0.105, 0.008, 36),
-    new THREE.MeshStandardMaterial({ color: frontCol, roughness: 0.55, metalness: 0.05 })
-  );
+  const f = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.008, 36), new THREE.MeshStandardMaterial({ color: rubber, roughness: 0.62, metalness: 0.05 }));
   f.rotation.x = Math.PI / 2; f.position.z = -0.004; g.add(f);
-  const b = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.105, 0.105, 0.008, 36),
-    new THREE.MeshStandardMaterial({ color: backCol, roughness: 0.65, metalness: 0.08 })
-  );
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.008, 36), new THREE.MeshStandardMaterial({ color: back, roughness: 0.65, metalness: 0.08 }));
   b.rotation.x = Math.PI / 2; b.position.z = 0.004; g.add(b);
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.105, 0.008, 10, 36),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.2 })
-  );
-  g.add(rim);
-  const handle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.016, 0.02, 0.125, 16),
-    new THREE.MeshStandardMaterial({ color: 0x8b5a36, roughness: 0.88 })
-  );
-  handle.position.y = -0.145; g.add(handle);
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.008, 10, 36), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.2 })));
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.13, 0.022), new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.95 }));
+  h.position.y = -0.14; g.add(h);
   return g;
 }
-const playerPaddle = makePaddle(0xe04238, 0x1e252e);
-const aiPaddle = makePaddle(0x3a7bfd, 0x1a2230);
+const playerPaddle = makePaddle(0xe8453c, 0x1c2430);
+const ultAuraMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const ultAuraMesh = new THREE.Mesh(new THREE.RingGeometry(0.112, 0.135, 36), ultAuraMat);
+playerPaddle.add(ultAuraMesh);
+const aiPaddle = makePaddle(0x3f7bff, 0x1a2230);
 scene.add(playerPaddle, aiPaddle);
 
-/* ── 한 손 인식 (Pose + Hand 폴백 + 런타임 GPU→CPU 전환) ── */
-const POSE_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const ballMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.35 });
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 18), ballMat);
+scene.add(ballMesh);
+const ballShadowMat = new THREE.MeshBasicMaterial({ color: 0x02060a, transparent: true, opacity: 0.4, depthWrite: false });
+const ballShadow = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * 1.15, 24), ballShadowMat);
+ballShadow.rotation.x = -Math.PI / 2; scene.add(ballShadow);
+const bounceRingMat = new THREE.MeshBasicMaterial({ color: 0x4ff0c0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const bounceRing = new THREE.Mesh(new THREE.RingGeometry(BALL_R * 0.65, BALL_R * 1.25, 28), bounceRingMat);
+bounceRing.rotation.x = -Math.PI / 2; bounceRing.position.y = TABLE.top + 0.004; scene.add(bounceRing);
+const dragon = new FireDragon(scene);
 
-const RIGHT_LINKS = [[12, 14], [14, 16], [16, 18], [16, 20], [16, 22]];
-const LEFT_LINKS  = [[11, 13], [13, 15], [15, 17], [15, 19], [15, 21]];
-const HAND_LINKS  = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-
-let FilesetResolver, PoseLandmarker, HandLandmarker, fileset = null;
-let poseLandmarker = null, handLandmarker = null;
-let poseDelegate = 'GPU', handDelegate = 'GPU';
-let poseErrs = 0, handErrs = 0;
-let switchingPose = false, switchingHand = false;
-let visionReady = false, hasCamera = false;
-let handMode = 'right';
-let sensitivity = 2.6;
-let showOverlay = true;
-
-let mpTimestamp = 0;
-let lastVideoTime = -1;
-let lastDetectAt = 0;
-let rateHz = 0;
-const stamps = [];
-
-let poseLM = null, handLM = null;
-let poseSeenAt = 0, handSeenAt = 0, handControlAt = 0;
-let picked = null;
-
-const nextTs = () => (mpTimestamp = Math.max(mpTimestamp + 1, Math.round(performance.now())));
-
-async function createPose(pref) {
-  for (const d of pref === 'GPU' ? ['GPU', 'CPU'] : ['CPU']) {
-    try {
-      poseLandmarker?.close();
-      poseLandmarker = await PoseLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: POSE_MODEL, delegate: d },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.3,
-        minPosePresenceConfidence: 0.3,
-        minTrackingConfidence: 0.3
-      });
-      poseDelegate = d; poseErrs = 0; return;
-    } catch (e) { console.warn('Pose init fail:', d, e); }
-  }
-  poseLandmarker = null;
-}
-
-async function createHand(pref) {
-  for (const d of pref === 'GPU' ? ['GPU', 'CPU'] : ['CPU']) {
-    try {
-      handLandmarker?.close();
-      handLandmarker = await HandLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: HAND_MODEL, delegate: d },
-        runningMode: 'VIDEO',
-        numHands: 1, // 한 손만 인식
-        minHandDetectionConfidence: 0.35,
-        minHandPresenceConfidence: 0.35,
-        minTrackingConfidence: 0.35
-      });
-      handDelegate = d; handErrs = 0; return;
-    } catch (e) { console.warn('Hand init fail:', d, e); }
-  }
-  handLandmarker = null;
-}
-
-async function initVision() {
-  const mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-  FilesetResolver = mod.FilesetResolver;
-  PoseLandmarker = mod.PoseLandmarker;
-  HandLandmarker = mod.HandLandmarker;
-  fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-  await Promise.all([createPose('GPU'), createHand('GPU')]);
-  if (!poseLandmarker && !handLandmarker) throw new Error('모델 로드 실패');
-  visionReady = true;
-}
-
-const vis = p => (!p ? -1 : ((p.x >= -0.05 && p.x <= 1.05 && p.y >= -0.05 && p.y <= 1.05) ? (p.visibility ?? 1) : (p.visibility ?? 1) * 0.15));
-
-function pickPoseSingle(lm) {
-  const w = handMode === 'right' ? lm[16] : lm[15];
-  const idx = handMode === 'right' ? lm[20] : lm[19];
-  const e = handMode === 'right' ? lm[14] : lm[13];
-  const s = handMode === 'right' ? lm[12] : lm[11];
-  const label = handMode === 'right' ? '오른팔' : '왼팔';
-  if (vis(idx) > 0.3 && vis(w) > 0.2) {
-    return { x: w.x * 0.65 + idx.x * 0.35, y: w.y * 0.65 + idx.y * 0.35, name: label + ' 손' };
-  }
-  if (vis(w) > 0.22) return { x: w.x, y: w.y, name: label + ' 손목' };
-  if (vis(e) > 0.24 && s && (s.visibility ?? 1) > 0.2) {
-    const ex = e.x + (e.x - s.x) * 0.55, ey = e.y + (e.y - s.y) * 0.55;
-    if (ex >= -0.1 && ex <= 1.1 && ey >= -0.1 && ey <= 1.1) return { x: ex, y: ey, name: label + ' 팔꿈치' };
-  }
-  return null;
-}
-
+const st = {
+  me: 0, ai: 0, server: "ai", lastHit: "ai", running: false, winner: null, rally: 0, bestRally: 0,
+  ultCharge: 0, ultReady: false, ultArmed: false, isFist: false, swingPower: 0,
+  serveTimer: 0, serveWait: false, serveWaitT: 0, bannerText: "", bannerTone: "neutral", bannerTimer: 0,
+  cutsceneTimer: 0, cutsceneIsServe: false, bounceRingLife: 0,
+  handSeenAt: 0, sensitivity: 2.6, handMode: "right", showOverlay: true, hasCamera: false, started: false,
+  ballLive: false, ballIsUlt: false, ballSpinG: GRAV, bounceAi: 0, bounceMe: 0,
+  aiReactTimer: 0, aiMistakeBias: 0, peakSwingSpeed: 0
+};
+const handTarget = new THREE.Vector3(0, 0.98, PLAYER_Z);
+const paddlePos = new THREE.Vector3(0, 0.98, PLAYER_Z);
+const lastPaddle = new THREE.Vector3(0, 0.98, PLAYER_Z);
+const paddleVel = new THREE.Vector3();
+const swingVel = new THREE.Vector3();
+const aiPos = new THREE.Vector3(0, 0.96, AI_Z);
+const aiTarget = new THREE.Vector3(0, 0.96, AI_Z);
+const ballPos = new THREE.Vector3(0, 1.05, AI_Z);
+const ballVel = new THREE.Vector3(0, 1.2, 3.6);
+const tmpPrev = new THREE.Vector3();
+const camPos = new THREE.Vector3(0, 1.56, 2.86);
+const camLook = new THREE.Vector3(0, 0.88, -0.58);
+const camTargetPos = new THREE.Vector3(0, 1.56, 2.86);
+const camTargetLook = new THREE.Vector3(0, 0.88, -0.58);
 const raycaster = new THREE.Raycaster();
 const hitPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -PLAYER_Z);
 const ndc = new THREE.Vector2();
 const hitPoint = new THREE.Vector3();
+
+function placeCamera() {
+  const w = window.innerWidth, h = window.innerHeight, aspect = w / Math.max(h, 1);
+  camera.fov = aspect < 1 ? Math.min(86, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(26)) / aspect))) : 56;
+  camera.aspect = aspect;
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+placeCamera();
+addEventListener("resize", placeCamera);
+
+function syncUI() {
+  dom.meScore.textContent = st.me;
+  dom.aiScore.textContent = st.ai;
+  dom.ultFill.style.width = Math.round((st.ultCharge / ULT_MAX) * 100) + "%";
+  dom.ultFill.className = "ult-fill" + (st.ultReady ? " ready" : "");
+  dom.ultLabel.className = st.ultReady || st.ultArmed ? "ult-ready-txt" : "";
+  dom.ultLabel.textContent = st.ultArmed ? "궁극기 장전됨" : st.ultReady ? "✊ 주먹 쥐면 궁극기!" : "궁극기 " + st.ultCharge + "/" + ULT_MAX;
+  dom.ultArmBtn.style.display = st.ultReady && !st.ultArmed ? "flex" : "none";
+  if (st.swingPower > 0) { dom.swingWrap.style.display = "flex"; dom.swingPct.textContent = st.swingPower + "%"; }
+  else dom.swingWrap.style.display = "none";
+
+  const camTxt = st.hasCamera ? (" · " + (vision.ready ? (vision.picked ? vision.picked.name : "손 찾는 중") + " (" + vision.modelLabel + ") · " + vision.rateHz + "Hz" : "인식 준비 중")) : "";
+  dom.subInfo.textContent = (st.server === "me" ? "내 서브" : "상대 서브") + " · 랠리 " + st.rally + " · 최고 " + st.bestRally + camTxt;
+  dom.previewBox.classList.toggle("fist", st.isFist);
+
+  if (st.bannerText && !st.winner) {
+    dom.banner.style.display = "block";
+    dom.banner.textContent = st.bannerText;
+    dom.banner.className = "banner tone-" + st.bannerTone;
+  } else dom.banner.style.display = "none";
+
+  if (vision.errorMessage && st.hasCamera) {
+    dom.diagErr.style.display = "block";
+    dom.diagErr.textContent = "인식 오류: " + vision.errorMessage + " · 마우스/터치로 플레이 가능";
+  } else dom.diagErr.style.display = "none";
+
+  if (st.winner) {
+    dom.winnerModal.style.display = "flex";
+    dom.winnerTitle.textContent = st.winner === "me" ? "승리했습니다" : "상대가 승리했습니다";
+    dom.winnerScore.textContent = st.me + " : " + st.ai;
+    dom.winnerBest.textContent = "최고 랠리 " + st.bestRally + "회";
+  } else dom.winnerModal.style.display = "none";
+}
+
+function setBanner(txt, tone = "neutral", ms = 1100) {
+  st.bannerText = txt; st.bannerTone = tone; st.bannerTimer = ms / 1000;
+  syncUI();
+}
+function setBallVisual(ult) {
+  st.ballIsUlt = ult;
+  ballMat.color.setHex(ult ? 0xfef08a : 0xffffff);
+  ballMat.emissive.setHex(ult ? 0xf59e0b : 0x555555);
+}
+function solveShot(from, tx, tz, ft, top = 1.0) {
+  const T = clamp(ft, 0.22, 0.85), dz = tz - from.z, dx = tx - from.x;
+  const vx = dx / T, vz = dz / T, ty = TABLE.top + BALL_R, minNetY = TABLE.top + TABLE.net + BALL_R + 0.028;
+  const r = clamp(Math.abs(from.z) / Math.max(Math.abs(dz), 0.1), 0.15, 0.85);
+  const lin = from.y * (1 - r) + ty * r, arc = Math.max(0, minNetY - lin);
+  const minG = (2 * arc) / Math.max(T * T * r * (1 - r), 1e-4);
+  const gEff = Math.max(GRAV * top, minG + 0.7);
+  const vy = (ty - from.y + 0.5 * gEff * T * T) / T;
+  return { vel: new THREE.Vector3(vx, vy, vz), spinG: gEff };
+}
+function addRallyCharge() {
+  st.rally++; st.bestRally = Math.max(st.bestRally, st.rally);
+  if (!st.ultReady && st.ultCharge < ULT_MAX) {
+    st.ultCharge++;
+    if (st.ultCharge >= ULT_MAX) {
+      st.ultReady = true; sound.playUltReady();
+      setBanner("⚡ 궁극기 충전 완료! 주먹을 쥐어 발동!", "ult", 2200);
+    }
+  }
+}
+function beginServeTurn(delay = 1.2) { st.ballLive = false; st.serveWait = false; st.serveWaitT = 0; st.serveTimer = delay; syncUI(); }
+function startMatch() {
+  sound.unlock();
+  st.me = 0; st.ai = 0; st.rally = 0; st.ultCharge = 0; st.ultReady = false; st.ultArmed = false;
+  st.cutsceneTimer = 0; st.swingPower = 0; st.winner = null; st.server = "ai"; st.running = true;
+  dom.cutscene.style.display = "none";
+  dragon.reset(); setBallVisual(false); beginServeTurn(0.85);
+}
+function award(who, reason) {
+  if (!st.ballLive) return;
+  st.ballLive = false; st.serveWait = false;
+  dragon.soarAway(); setBallVisual(false);
+  if (who === "me") st.me++; else st.ai++;
+  sound.playPoint(who === "me");
+  const diff = Math.abs(st.me - st.ai);
+  if ((st.me >= WIN_SCORE || st.ai >= WIN_SCORE) && diff >= 2) {
+    st.winner = st.me > st.ai ? "me" : "ai"; st.running = false;
+    setBanner(st.winner === "me" ? "승리했습니다!" : "아쉬운 패배 · 다시 도전!", st.winner === "me" ? "good" : "bad", 5000);
+    return;
+  }
+  const tot = st.me + st.ai;
+  st.server = (st.me >= 10 && st.ai >= 10) ? (tot % 2 === 0 ? "ai" : "me") : (Math.floor(tot / 2) % 2 === 0 ? "ai" : "me");
+  st.rally = 0;
+  setBanner((who === "me" ? "득점" : "실점") + (reason ? " · " + reason : ""), who === "me" ? "good" : "bad", 1300);
+  beginServeTurn(1.3);
+}
+function holdServeBall(now) {
+  ballPos.set(clamp(paddlePos.x, -1.15, 1.15), clamp(paddlePos.y + 0.06 + Math.sin(now / 260) * 0.02, 0.82, 1.7), paddlePos.z - 0.18);
+}
+function startServe() {
+  if (st.server === "me") {
+    st.serveWait = true; st.serveWaitT = 0; holdServeBall(performance.now());
+    setBanner(st.ultArmed ? "⚡ 궁극기 서브 대기! 휘두르거나 탭" : "내 서브 · 휘두르거나 화면 탭", st.ultArmed ? "ult" : "neutral", 2400);
+  } else {
+    setBallVisual(false);
+    ballPos.set(rnd(-0.32, 0.32), 1.04, AI_Z + 0.22);
+    const { vel, spinG } = solveShot(ballPos, rnd(-0.46, 0.46), rnd(0.55, 1.02), rnd(0.56, 0.66), 1.0);
+    ballVel.copy(vel); st.ballSpinG = spinG; st.ballLive = true; st.bounceAi = 0; st.bounceMe = 0; st.lastHit = "ai";
+    sound.playPaddleHit(0.9); setBanner("상대 서브", "neutral", 900);
+  }
+}
+function triggerCutsceneAnimation() {
+  dom.cutscene.style.display = "none";
+  void dom.cutscene.offsetWidth;
+  dom.cutscene.style.display = "flex";
+}
+function fireUltimate(isServe) {
+  st.ultCharge = 0; st.ultReady = false; st.ultArmed = false; st.swingPower = 100;
+  setBallVisual(true); st.serveWait = false; st.serveWaitT = 0; st.ballLive = false;
+  st.cutsceneIsServe = isServe; st.cutsceneTimer = 0.88;
+  if (isServe) ballPos.set(clamp(paddlePos.x, -1.15, 1.15), clamp(paddlePos.y + 0.08, 0.86, 1.65), paddlePos.z - 0.16);
+  dragon.startSummon(paddlePos); sound.playDragonCutscene();
+  triggerCutsceneAnimation(); syncUI();
+}
+function launchUltimateShot() {
+  dom.cutscene.style.display = "none";
+  const tx = aiPos.x >= 0 ? rnd(-0.62, -0.36) : rnd(0.36, 0.62);
+  const { vel, spinG } = solveShot(ballPos, tx, rnd(-1.25, -1.02), 0.31, 2.0);
+  ballVel.copy(vel); st.ballSpinG = spinG; st.ballLive = true;
+  st.aiReactTimer = 0.22; st.aiMistakeBias = rnd(-0.24, 0.24);
+  if (st.cutsceneIsServe) { st.rally = 1; st.bestRally = Math.max(st.bestRally, 1); }
+  dragon.launchFlight(ballPos, ballVel); sound.playUltimate();
+  setBanner("🔥 파이어 어택!!", "ult", 1200);
+}
+function playerServe() {
+  st.serveWait = false; st.serveWaitT = 0; st.bounceAi = 0; st.bounceMe = 0; st.lastHit = "me";
+  if (st.ultArmed || (st.ultReady && st.isFist)) { fireUltimate(true); return; }
+  setBallVisual(false);
+  const spd = Math.max(st.peakSwingSpeed, swingVel.length(), 1.0);
+  st.swingPower = Math.round(clamp((spd - 0.5) / 4.2, 0.2, 1) * 100);
+  const aimX = clamp(ballPos.x * 0.35 + swingVel.x * 0.14 + rnd(-0.22, 0.22), -0.58, 0.58);
+  const ft = clamp(0.60 - spd * 0.04, 0.38, 0.60);
+  const { vel, spinG } = solveShot(ballPos, aimX, rnd(-1.08, -0.52), ft, 1.05);
+  ballVel.copy(vel); st.ballSpinG = spinG; st.ballLive = true; st.aiReactTimer = 0.14;
+  addRallyCharge(); sound.playPaddleHit(clamp(spd / 2.2, 0.8, 1.6)); setBanner("서브!", "neutral", 700);
+}
+function playerHit(spd) {
+  st.lastHit = "me"; st.bounceAi = 0; st.bounceMe = 0; addRallyCharge();
+  if (st.ultArmed || (st.ultReady && st.isFist)) { fireUltimate(false); return; }
+  setBallVisual(false);
+  const pr = clamp((spd - 0.55) / 4.2, 0, 1);
+  st.swingPower = Math.round(pr * 100);
+  const ft = clamp(0.64 - pr * 0.32, 0.31, 0.64);
+  const top = clamp(0.95 + pr * 0.95, 0.95, 1.9);
+  const aimX = clamp(ballPos.x * 0.22 + swingVel.x * 0.22 + rnd(-0.16, 0.16), -0.66, 0.66);
+  const aimZ = clamp(-0.42 - pr * 0.78 + rnd(-0.1, 0.1), -1.24, -0.36);
+  const { vel, spinG } = solveShot(ballPos, aimX, aimZ, ft, top);
+  ballVel.copy(vel); st.ballSpinG = spinG;
+  st.aiReactTimer = 0.12 + pr * 0.08;
+  st.aiMistakeBias = pr > 0.65 && Math.random() < 0.28 ? rnd(-0.28, 0.28) : 0;
+  sound.playPaddleHit(clamp(spd / 2.0, 0.55, 2.0));
+  if (pr >= 0.72) setBanner("강타 스매시! (" + st.swingPower + "%)", "smash", 800);
+  else if (pr >= 0.35) setBanner("드라이브 (" + st.swingPower + "%)", "neutral", 600);
+  else setBanner("부드러운 커트", "neutral", 550);
+}
+function aiHit() {
+  st.lastHit = "ai"; st.bounceAi = 0; st.bounceMe = 0;
+  dragon.soarAway(); setBallVisual(false); addRallyCharge();
+  const miss = (st.ballIsUlt || st.rally > 8) && Math.random() < 0.18;
+  const sf = clamp(0.62 - Math.min(st.rally, 10) * 0.012, 0.48, 0.64);
+  const ax = miss ? (Math.random() < 0.5 ? -0.92 : 0.92) : clamp(-paddlePos.x * 0.18 + rnd(-0.46, 0.46), -0.60, 0.60);
+  const az = miss ? 1.52 : rnd(0.48, 1.12);
+  const { vel, spinG } = solveShot(ballPos, ax, az, sf, 1.0);
+  ballVel.copy(vel); st.ballSpinG = spinG;
+  sound.playPaddleHit(0.9); syncUI();
+}
 function screenToWorld(nx, ny) {
   ndc.set(nx * 2 - 1, -(ny * 2 - 1));
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray.intersectPlane(hitPlane, hitPoint) ? hitPoint : null;
 }
 
-function detectOneHand() {
-  const now = performance.now();
-  if (!visionReady || video.readyState < 2 || video.videoWidth === 0 || video.paused) return;
-  if (video.currentTime > 0 && video.currentTime === lastVideoTime) return;
-  if (now - lastDetectAt < 32) return;
-
-  lastVideoTime = video.currentTime;
-  lastDetectAt = now;
-  const ts = nextTs();
-  let pick = null;
-
-  if (poseLandmarker && !switchingPose) {
-    try {
-      const res = poseLandmarker.detectForVideo(video, ts);
-      poseErrs = 0;
-      const lm = res?.landmarks?.[0];
-      if (lm && lm.length >= 25) {
-        poseLM = lm; poseSeenAt = now;
-        pick = pickPoseSingle(lm);
-      } else if (now - poseSeenAt > 400) poseLM = null;
-    } catch {
-      poseErrs++;
-      if (poseDelegate === 'GPU' && poseErrs >= 2) {
-        switchingPose = true;
-        createPose('CPU').finally(() => { switchingPose = false; });
-      }
-    }
-  }
-
-  if (!pick && handLandmarker && !switchingHand) {
-    try {
-      const res = handLandmarker.detectForVideo(video, poseLandmarker ? nextTs() : ts);
-      handErrs = 0;
-      const h = res?.landmarks?.[0];
-      if (h) {
-        handLM = h; handSeenAt = now;
-        const palm = h[9] || h[0];
-        if (palm) pick = { x: palm.x, y: palm.y, name: (handMode === 'right' ? '오른손' : '왼손') + ' 한손 인식' };
-      } else if (now - handSeenAt > 400) handLM = null;
-    } catch {
-      handErrs++;
-      if (handDelegate === 'GPU' && handErrs >= 2) {
-        switchingHand = true;
-        createHand('CPU').finally(() => { switchingHand = false; });
-      }
-    }
-  }
-
-  stamps.push(now);
-  while (stamps.length && stamps[0] < now - 1000) stamps.shift();
-  rateHz = stamps.length;
-
-  if (pick) {
-    picked = pick;
-    handControlAt = now;
-    const nx = clamp(0.5 + (0.5 - pick.x) * sensitivity, 0, 1);
-    const ny = clamp(0.5 + (pick.y - 0.5) * sensitivity, 0, 1);
-    const w = screenToWorld(nx, ny);
-    if (w) handTarget.set(clamp(w.x, -1.18, 1.18), clamp(w.y, 0.8, 1.75), PLAYER_Z);
-  } else if (now - Math.max(poseSeenAt, handSeenAt) > 500) {
-    picked = null;
-  }
-}
-
-function drawOverlay() {
-  if (!showOverlay) return;
-  const r = camWrap.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const tw = Math.round(r.width * dpr), th = Math.round(r.height * dpr);
-  if (dbgCanvas.width !== tw || dbgCanvas.height !== th) { dbgCanvas.width = tw; dbgCanvas.height = th; }
-  dbgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  dbgCtx.clearRect(0, 0, r.width, r.height);
-  if (r.width <= 2) return;
-
-  const vw = video.videoWidth || 960, vh = video.videoHeight || 540;
-  const s = Math.max(r.width / vw, r.height / vh);
-  const dw = vw * s, dh = vh * s;
-  const ox = (r.width - dw) / 2, oy = (r.height - dh) / 2;
-  const toPx = p => ({ x: r.width - (ox + p.x * dw), y: oy + p.y * dh });
-
-  const now = performance.now();
-  if (poseLM && now - poseSeenAt < 800) {
-    const pts = poseLM.map(toPx);
-    const links = handMode === 'right' ? RIGHT_LINKS : LEFT_LINKS;
-    const joints = handMode === 'right' ? [12, 14, 16, 20] : [11, 13, 15, 19];
-    dbgCtx.save();
-    dbgCtx.lineCap = 'round'; dbgCtx.lineWidth = 2.6; dbgCtx.strokeStyle = 'rgba(46,230,176,0.9)';
-    dbgCtx.beginPath();
-    for (const [a, b] of links) {
-      if ((poseLM[a]?.visibility ?? 1) < 0.2 || (poseLM[b]?.visibility ?? 1) < 0.2) continue;
-      dbgCtx.moveTo(pts[a].x, pts[a].y); dbgCtx.lineTo(pts[b].x, pts[b].y);
-    }
-    dbgCtx.stroke();
-    for (const i of joints) {
-      if ((poseLM[i]?.visibility ?? 1) < 0.2) continue;
-      dbgCtx.beginPath(); dbgCtx.arc(pts[i].x, pts[i].y, (i === 15 || i === 16) ? 4.5 : 3, 0, Math.PI * 2);
-      dbgCtx.fillStyle = '#e8f9ff'; dbgCtx.fill();
-    }
-    dbgCtx.restore();
-  } else if (handLM && now - handSeenAt < 800) {
-    const pts = handLM.map(toPx);
-    dbgCtx.save();
-    dbgCtx.lineCap = 'round'; dbgCtx.lineWidth = 2.2; dbgCtx.strokeStyle = 'rgba(110,205,255,0.92)';
-    dbgCtx.beginPath();
-    for (const [a, b] of HAND_LINKS) { dbgCtx.moveTo(pts[a].x, pts[a].y); dbgCtx.lineTo(pts[b].x, pts[b].y); }
-    dbgCtx.stroke();
-    for (const p of pts) { dbgCtx.beginPath(); dbgCtx.arc(p.x, p.y, 2.3, 0, Math.PI * 2); dbgCtx.fillStyle = '#fff'; dbgCtx.fill(); }
-    dbgCtx.restore();
-  }
-
-  if (picked && now - Math.max(poseSeenAt, handSeenAt) < 700) {
-    const q = toPx(picked);
-    dbgCtx.save();
-    dbgCtx.strokeStyle = '#ff5ec8'; dbgCtx.lineWidth = 2.5;
-    dbgCtx.beginPath(); dbgCtx.arc(q.x, q.y, 10, 0, Math.PI * 2); dbgCtx.stroke();
-    dbgCtx.fillStyle = '#ff5ec8';
-    dbgCtx.beginPath(); dbgCtx.arc(q.x, q.y, 3.8, 0, Math.PI * 2); dbgCtx.fill();
-    dbgCtx.restore();
-  }
-}
-
-/* ── 경기 상태 & 물리 ── */
-const state = { me: 0, ai: 0, server: 'ai', lastHit: 'ai', running: false, winner: null, rally: 0, best: 0 };
-const ballPos = new THREE.Vector3(0, 1.05, AI_Z);
-const ballVel = new THREE.Vector3(0, 1.2, 3.6);
-let ballSpinG = GRAV, ballLive = false, bounceAi = 0, bounceMe = 0;
-
-const handTarget = new THREE.Vector3(0, 0.98, PLAYER_Z);
-const paddlePos = handTarget.clone();
-const lastPaddle = paddlePos.clone();
-const paddleVel = new THREE.Vector3();
-const swingVel = new THREE.Vector3();
-const aiPos = new THREE.Vector3(0, 0.96, AI_Z);
-const aiTarget = aiPos.clone();
-const tmpPrev = new THREE.Vector3();
-
-let serveTimer = 0, serveWait = false, serveWaitT = 0, msgTimer = 0;
-
-function flash(text, ms = 1100) {
-  elMsg.textContent = text;
-  elMsg.classList.add('on');
-  msgTimer = ms / 1000;
-}
-
-function solveShot(from, tx, tz, flightT, topspin = 1.0) {
-  const T = clamp(flightT, 0.28, 0.85);
-  const dz = tz - from.z, dx = tx - from.x;
-  const targetY = TABLE.top + BALL_R;
-  const minNetY = TABLE.top + TABLE.net + BALL_R + 0.032;
-  const r = clamp(Math.abs(from.z) / Math.max(Math.abs(dz), 0.1), 0.15, 0.85);
-  const linearY = from.y * (1 - r) + targetY * r;
-  const needArc = Math.max(0, minNetY - linearY);
-  const gEff = Math.max(GRAV * topspin, (2 * needArc) / Math.max(T * T * r * (1 - r), 1e-4) + 0.8);
-  const vy = (targetY - from.y + 0.5 * gEff * T * T) / T;
-  return { vel: new THREE.Vector3(dx / T, vy, dz / T), spinG: gEff };
-}
-
-function award(who, reason) {
-  if (!ballLive) return;
-  ballLive = false; serveWait = false;
-  if (who === 'me') { state.me++; elMe.textContent = state.me; }
-  else { state.ai++; elAi.textContent = state.ai; }
-  sfxPoint(who === 'me');
-
-  const diff = Math.abs(state.me - state.ai);
-  if ((state.me >= WIN_SCORE || state.ai >= WIN_SCORE) && diff >= 2) {
-    state.winner = state.me > state.ai ? 'me' : 'ai';
-    state.running = false;
-    winTitle.textContent = state.winner === 'me' ? '승리했습니다' : '상대가 승리했습니다';
-    winScore.textContent = `${state.me} : ${state.ai}`;
-    winSub.textContent = `최고 랠리 ${state.best}회`;
-    winModal.classList.remove('away');
-    return;
-  }
-
-  const tot = state.me + state.ai;
-  state.server = (state.me >= 10 && state.ai >= 10)
-    ? (tot % 2 === 0 ? 'ai' : 'me')
-    : (Math.floor(tot / 2) % 2 === 0 ? 'ai' : 'me');
-  state.rally = 0;
-  flash((who === 'me' ? '득점' : '실점') + (reason ? ' · ' + reason : ''), 1300);
-  serveTimer = 1.35;
-}
-
-function startMatch() {
-  unlockAudio();
-  state.me = 0; state.ai = 0; state.rally = 0; state.winner = null; state.server = 'ai'; state.running = true;
-  elMe.textContent = '0'; elAi.textContent = '0';
-  winModal.classList.add('away');
-  ballLive = false; serveWait = false; serveTimer = 0.85;
-}
-
-function holdServeBall(now) {
-  ballPos.set(clamp(paddlePos.x, -1.05, 1.05), clamp(paddlePos.y + 0.06 + Math.sin(now / 260) * 0.02, 0.82, 1.65), PLAYER_Z - 0.18);
-}
-
-function startServe() {
-  if (state.server === 'me') {
-    serveWait = true; serveWaitT = 0;
-    holdServeBall(performance.now());
-    flash('내 서브 · 팔을 휘두르거나 화면 탭', 2400);
-  } else {
-    ballPos.set(rnd(-0.32, 0.32), 1.04, AI_Z + 0.22);
-    const s = solveShot(ballPos, rnd(-0.48, 0.48), rnd(0.55, 1.05), rnd(0.52, 0.62), 1.0);
-    ballVel.copy(s.vel); ballSpinG = s.spinG;
-    ballLive = true; bounceAi = 0; bounceMe = 0; state.lastHit = 'ai';
-    sfxHit(0.9); flash('상대 서브', 900);
-  }
-}
-
-function playerServe() {
-  serveWait = false; serveWaitT = 0;
-  const s = solveShot(ballPos, clamp(ballPos.x * 0.35 + rnd(-0.28, 0.28), -0.58, 0.58), rnd(-1.05, -0.55), rnd(0.46, 0.56), 1.05);
-  ballVel.copy(s.vel); ballSpinG = s.spinG;
-  ballLive = true; bounceAi = 0; bounceMe = 0; state.lastHit = 'me';
-  state.rally = 1; state.best = Math.max(state.best, 1);
-  sfxHit(1.0); flash('서브!', 700);
-}
-
-function playerHit(spd) {
-  state.lastHit = 'me'; bounceAi = 0; bounceMe = 0;
-  state.rally++; state.best = Math.max(state.best, state.rally);
-  const smash = spd > 3.6;
-  const t = clamp(0.58 - spd * 0.045, 0.33, 0.58);
-  const spin = clamp(1.0 + spd * 0.14, 1.0, 1.75);
-  const aimX = clamp(ballPos.x * 0.25 + swingVel.x * 0.16 + rnd(-0.22, 0.22), -0.62, 0.62);
-  const aimZ = smash ? rnd(-1.18, -0.78) : rnd(-1.05, -0.45);
-  const s = solveShot(ballPos, aimX, aimZ, t, spin);
-  ballVel.copy(s.vel); ballSpinG = s.spinG;
-  sfxHit(clamp(spd / 2.2, 0.6, 2.0));
-  flash(smash ? '강타 스매시!' : '리턴', 700);
-}
-
-function aiHit() {
-  state.lastHit = 'ai'; bounceAi = 0; bounceMe = 0;
-  state.rally++; state.best = Math.max(state.best, state.rally);
-  const t = clamp(0.56 - state.rally * 0.012, 0.40, 0.58);
-  const s = solveShot(ballPos, clamp(-paddlePos.x * 0.25 + rnd(-0.48, 0.48), -0.6, 0.6), rnd(0.52, 1.15), t, 1.05);
-  ballVel.copy(s.vel); ballSpinG = s.spinG;
-  sfxHit(0.95);
-}
-
-function physicsStep(h) {
-  tmpPrev.copy(ballPos);
-  ballVel.y -= ballSpinG * h;
-  ballPos.addScaledVector(ballVel, h);
-
-  if (ballVel.y < 0 && tmpPrev.y - BALL_R > TABLE.top - 0.005 && ballPos.y - BALL_R <= TABLE.top &&
-      Math.abs(ballPos.x) <= TABLE.w / 2 + BALL_R * 0.4 && Math.abs(ballPos.z) <= TABLE.l / 2 + BALL_R * 0.4) {
-    ballPos.y = TABLE.top + BALL_R;
-    ballVel.y = Math.max(-ballVel.y * REST, 1.15);
-    ballVel.x *= 0.985; ballVel.z *= 0.985; ballSpinG = GRAV;
-    sfxBounce(clamp(Math.abs(ballVel.y) / 4, 0.5, 1.5));
-    bounceRing.position.set(ballPos.x, TABLE.top + 0.004, ballPos.z);
-    bounceRingLife = 1.0;
-
-    if (ballPos.z < 0) {
-      bounceAi++;
-      if (state.lastHit === 'ai') { award('me', '상대 자책'); return false; }
-      if (bounceAi >= 2) { award('me', '투 바운드'); return false; }
-    } else {
-      bounceMe++;
-      if (state.lastHit === 'me') { award('ai', '내 코트 바운드'); return false; }
-      if (bounceMe >= 2) { award('ai', '투 바운드'); return false; }
-    }
-  }
-
-  const crossedNet = (tmpPrev.z > 0 && ballPos.z <= 0) || (tmpPrev.z < 0 && ballPos.z >= 0);
-  if (crossedNet) {
-    const k = clamp(tmpPrev.z / ((tmpPrev.z - ballPos.z) || 1e-6), 0, 1);
-    const xN = tmpPrev.x + (ballPos.x - tmpPrev.x) * k;
-    const yN = tmpPrev.y + (ballPos.y - tmpPrev.y) * k;
-    if (Math.abs(xN) < TABLE.w / 2 + 0.08 && yN - BALL_R < TABLE.top + TABLE.net) {
-      ballPos.set(xN, yN, tmpPrev.z > 0 ? 0.04 : -0.04);
-      ballVel.set(ballVel.x * 0.2, ballVel.y * 0.2, -ballVel.z * 0.2);
-      sfxNet();
-      award(state.lastHit === 'me' ? 'ai' : 'me', '네트');
-      return false;
-    }
-  }
-
-  if (ballVel.z > 0 && state.lastHit !== 'me' && ballLive) {
-    const crossedPad = (tmpPrev.z <= PLAYER_Z + 0.12 && ballPos.z >= PLAYER_Z - 0.16) || Math.abs(ballPos.z - PLAYER_Z) < 0.22;
-    if (crossedPad && Math.hypot(ballPos.x - paddlePos.x, ballPos.y - paddlePos.y) < 0.36) {
-      playerHit(Math.max(swingVel.length(), 0.75));
-      return true;
-    }
-  }
-
-  if (ballPos.z > 2.25 || ballPos.z < -2.35 || Math.abs(ballPos.x) > 1.65 || ballPos.y < 0.06) {
-    if (state.lastHit === 'me') award(bounceAi >= 1 ? 'me' : 'ai', bounceAi >= 1 ? '상대 리턴 실패' : '아웃');
-    else award(bounceMe >= 1 ? 'ai' : 'me', bounceMe >= 1 ? '리턴 실패' : '상대 아웃');
-    return false;
-  }
-  return true;
-}
-
-function stepBall(dt) {
-  const steps = Math.min(12, Math.max(1, Math.ceil(dt / 0.006)));
-  const h = dt / steps;
-  for (let i = 0; i < steps; i++) if (!physicsStep(h)) return;
-}
-
-/* ── UI 이벤트 ── */
-addEventListener('pointermove', e => {
-  if (startModal.classList.contains('away') === false) return;
-  if (performance.now() - handControlAt < 320) return;
-  if (camWrap.contains(e.target)) return;
-  const w = screenToWorld(e.clientX / innerWidth, e.clientY / innerHeight);
-  if (w) handTarget.set(clamp(w.x, -1.18, 1.18), clamp(w.y, 0.8, 1.75), PLAYER_Z);
-});
-addEventListener('pointerdown', e => {
-  if (!startModal.classList.contains('away')) return;
-  if (e.target.closest('button, input, label') || camWrap.contains(e.target)) return;
-  unlockAudio();
-  if (performance.now() - handControlAt >= 320) {
-    const w = screenToWorld(e.clientX / innerWidth, e.clientY / innerHeight);
-    if (w) handTarget.set(clamp(w.x, -1.18, 1.18), clamp(w.y, 0.8, 1.75), PLAYER_Z);
-  }
-  if (state.running && serveWait) playerServe();
-});
-
-dockToggle.addEventListener('click', () => {
-  const hide = dockPanel.classList.toggle('hide');
-  dockToggle.textContent = hide ? '조작 메뉴' : '메뉴 접기';
-});
-handSeg.addEventListener('click', e => {
-  const btn = e.target.closest('button[data-hand]');
-  if (!btn) return;
-  handMode = btn.dataset.hand;
-  handSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
-});
-sensInput.addEventListener('input', () => {
-  sensitivity = Number(sensInput.value);
-  sensVal.textContent = sensitivity.toFixed(1);
-});
-poseBtn.addEventListener('click', () => {
-  showOverlay = !showOverlay;
-  poseBtn.classList.toggle('on', showOverlay);
-  if (!showOverlay) dbgCtx.clearRect(0, 0, dbgCanvas.width, dbgCanvas.height);
-});
-muteBtn.addEventListener('click', () => {
-  muted = !muted;
-  muteBtn.textContent = muted ? '음소거' : '효과음';
-});
-resetBtn.addEventListener('click', startMatch);
-againBtn.addEventListener('click', startMatch);
-
-goCam.addEventListener('click', async () => {
-  unlockAudio();
-  startErr.style.display = 'none';
-  goCam.disabled = true; goTouch.disabled = true;
-  goCam.textContent = '카메라 켜는 중…';
-
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
-    });
-    video.setAttribute('playsinline', '');
-    video.muted = true;
-    video.srcObject = stream;
-    await video.play();
-    const syncAspect = () => {
-      if (video.videoWidth > 0 && video.videoHeight > 0) {
-        camWrap.style.aspectRatio = String(video.videoWidth / video.videoHeight);
-      }
-    };
-    syncAspect();
-    video.addEventListener('loadedmetadata', syncAspect, { once: true });
-    hasCamera = true;
-    camWrap.classList.add('on');
-  } catch (err) {
-    startErr.textContent = err?.message || '카메라 권한이 거부되었거나 장치를 찾을 수 없습니다.';
-    startErr.style.display = 'block';
-    goCam.disabled = false; goTouch.disabled = false;
-    goCam.textContent = '카메라로 시작하기';
-    return;
-  }
-
-  goCam.textContent = '한 손 인식 준비 중…';
-  try {
-    await initVision();
-  } catch (err) {
-    errBanner.textContent = '인식 모델 로드 실패 · 마우스/터치로 계속 플레이할 수 있습니다';
-    errBanner.style.display = 'block';
-  }
-
-  startModal.classList.add('away');
-  dock.classList.add('on');
-  startMatch();
-});
-
-goTouch.addEventListener('click', () => {
-  unlockAudio();
-  hasCamera = false;
-  handSeg.style.display = 'none';
-  poseBtn.style.display = 'none';
-  document.querySelector('.sensLabel').style.display = 'none';
-  startModal.classList.add('away');
-  dock.classList.add('on');
-  startMatch();
-});
-
-/* ── 메인 루프 ── */
-let lastT = performance.now(), lastMetaAt = 0;
+const overlayCtx = dom.overlay.getContext("2d");
+let lastT = performance.now(), lastDiagEmit = 0;
 function tick() {
   requestAnimationFrame(tick);
   const now = performance.now();
   const dt = Math.min((now - lastT) / 1000, 0.05);
   lastT = now;
 
-  if (hasCamera) detectOneHand();
-
+  const { point, timestamp } = vision.detect(dom.video, st.handMode);
+  if (point) {
+    st.handSeenAt = timestamp; st.isFist = point.isFist;
+    if (st.ultReady && st.isFist && !st.ultArmed && st.running) {
+      st.ultArmed = true; setBanner("⚡ 궁극기 장전! 공을 치세요!", "ult", 1600);
+    }
+    const nx = clamp(0.5 + (0.5 - point.x) * st.sensitivity, 0, 1);
+    const ny = clamp(0.5 + (point.y - 0.5) * st.sensitivity, 0, 1);
+    const w = screenToWorld(nx, ny);
+    if (w) {
+      const zD = clamp(PLAYER_Z + clamp(point.z * 1.4, -0.24, 0.14), PLAYER_Z - 0.26, PLAYER_Z + 0.14);
+      handTarget.set(clamp(w.x, -1.32, 1.32), clamp(w.y, 0.78, 1.82), zD);
+    }
+  }
   lastPaddle.copy(paddlePos);
-  paddlePos.lerp(handTarget, 1 - Math.exp(-16 * dt));
+  paddlePos.lerp(handTarget, 1 - Math.exp(-22 * dt));
   paddleVel.copy(paddlePos).sub(lastPaddle).divideScalar(Math.max(dt, 1 / 240));
-  swingVel.lerp(paddleVel, 0.5);
+  swingVel.lerp(paddleVel, 0.6);
+  st.peakSwingSpeed = Math.max(swingVel.length(), st.peakSwingSpeed * Math.exp(-7.5 * dt));
 
-  if (ballLive && ballVel.z < 0) {
-    aiTarget.x = clamp(ballPos.x, -0.78, 0.78);
-    aiTarget.y = clamp(ballPos.y, 0.82, 1.48);
+  if (st.cutsceneTimer > 0) {
+    st.cutsceneTimer -= dt;
+    camTargetPos.set(clamp(paddlePos.x * 0.45, -0.5, 0.5) + Math.sin(now * 0.075) * 0.022, 1.34 + Math.cos(now * 0.095) * 0.018, 2.32);
+    camTargetLook.set(paddlePos.x * 0.65, paddlePos.y + 0.22, paddlePos.z - 0.35);
+    if (st.cutsceneTimer <= 0) { st.cutsceneTimer = 0; launchUltimateShot(); }
   } else {
-    aiTarget.x = clamp(ballPos.x * 0.35, -0.45, 0.45);
-    aiTarget.y = 0.96;
-  }
-  aiPos.lerp(aiTarget, 1 - Math.exp(-7.5 * dt));
+    camTargetPos.set(0, 1.56, 2.86); camTargetLook.set(0, 0.88, -0.58);
+    if (st.aiReactTimer > 0) st.aiReactTimer -= dt;
+    if (st.ballLive && ballVel.z < 0 && st.aiReactTimer <= 0) {
+      aiTarget.x = clamp(ballPos.x + st.aiMistakeBias, -0.76, 0.76);
+      aiTarget.y = clamp(ballPos.y, 0.82, 1.42);
+    } else if (!st.ballLive || ballVel.z >= 0) {
+      aiTarget.x = clamp(ballPos.x * 0.25, -0.35, 0.35); aiTarget.y = 0.96;
+    }
+    const maxAi = st.ballIsUlt ? 1.15 : 1.85;
+    const dx = aiTarget.x - aiPos.x, dy = aiTarget.y - aiPos.y, dist = Math.hypot(dx, dy), step = maxAi * dt;
+    if (dist > step && dist > 1e-4) { aiPos.x += (dx / dist) * step; aiPos.y += (dy / dist) * step; }
+    else { aiPos.x = aiTarget.x; aiPos.y = aiTarget.y; }
 
-  if (state.running && ballLive && ballVel.z < 0 && state.lastHit !== 'ai' && (bounceAi >= 1 || ballPos.z < -1.35)) {
-    if (Math.hypot(ballPos.x - aiPos.x, ballPos.z - aiPos.z) < 0.36 && Math.abs(ballPos.y - aiPos.y) < 0.44) aiHit();
+    if (st.running && st.ballLive && ballVel.z < 0 && st.lastHit !== "ai") {
+      if ((st.bounceAi >= 1 || ballPos.z < -1.35) && Math.hypot(ballPos.x - aiPos.x, ballPos.z - aiPos.z) < 0.24 && Math.abs(ballPos.y - aiPos.y) < 0.32) aiHit();
+    }
+
+    if (st.running) {
+      if (st.serveTimer > 0) { st.serveTimer -= dt; if (st.serveTimer <= 0) startServe(); }
+      else if (st.serveWait) {
+        holdServeBall(now); st.serveWaitT += dt;
+        const d = Math.hypot(ballPos.x - paddlePos.x, ballPos.y - paddlePos.y);
+        if (st.serveWaitT > 5.5 || (st.serveWaitT > 0.25 && d < 0.48 && (st.peakSwingSpeed > 0.55 || st.ultArmed))) playerServe();
+      } else if (st.ballLive) {
+        const steps = Math.min(12, Math.max(1, Math.ceil(dt / 0.006))), h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          tmpPrev.copy(ballPos);
+          ballVel.y -= st.ballSpinG * h; ballPos.addScaledVector(ballVel, h);
+          if (ballVel.y < 0 && tmpPrev.y - BALL_R > TABLE.top - 0.005 && ballPos.y - BALL_R <= TABLE.top && Math.abs(ballPos.x) <= TABLE.w / 2 + BALL_R * 0.4 && Math.abs(ballPos.z) <= TABLE.l / 2 + BALL_R * 0.4) {
+            ballPos.y = TABLE.top + BALL_R; ballVel.y = Math.max(-ballVel.y * REST, 1.15);
+            ballVel.x *= 0.985; ballVel.z *= 0.985; st.ballSpinG = GRAV;
+            sound.playTableBounce(clamp(Math.abs(ballVel.y) / 4, 0.5, 1.5));
+            bounceRing.position.set(ballPos.x, TABLE.top + 0.004, ballPos.z);
+            bounceRingMat.color.setHex(st.ballIsUlt ? 0xf97316 : 0x4ff0c0);
+            st.bounceRingLife = st.ballIsUlt ? 1.5 : 1.0;
+            if (st.ballIsUlt && ballPos.z < 0) dragon.triggerImpactBurst(ballPos);
+            if (ballPos.z < 0) {
+              st.bounceAi++;
+              if (st.lastHit === "ai") { award("me", "상대 자책"); break; }
+              if (st.bounceAi >= 2) { award("me", "투 바운드"); break; }
+            } else {
+              st.bounceMe++;
+              if (st.lastHit === "me") { award("ai", "내 코트 바운드"); break; }
+              if (st.bounceMe >= 2) { award("ai", "투 바운드"); break; }
+            }
+          }
+          if ((tmpPrev.z > 0 && ballPos.z <= 0) || (tmpPrev.z < 0 && ballPos.z >= 0)) {
+            const k = clamp(tmpPrev.z / (tmpPrev.z - ballPos.z || 1e-6), 0, 1);
+            const xn = tmpPrev.x + (ballPos.x - tmpPrev.x) * k, yn = tmpPrev.y + (ballPos.y - tmpPrev.y) * k;
+            if (Math.abs(xn) < TABLE.w / 2 + 0.08 && yn - BALL_R < TABLE.top + TABLE.net) {
+              ballPos.set(xn, yn, tmpPrev.z > 0 ? 0.04 : -0.04); ballVel.set(ballVel.x * 0.2, ballVel.y * 0.2, -ballVel.z * 0.2);
+              sound.playNetClip(); award(st.lastHit === "me" ? "ai" : "me", "네트"); break;
+            }
+          }
+          if (ballVel.z > 0 && st.lastHit !== "me" && st.ballLive) {
+            const pz = paddlePos.z;
+            if (((tmpPrev.z <= pz + 0.14 && ballPos.z >= pz - 0.18) || Math.abs(ballPos.z - pz) < 0.24) &&
+                Math.hypot(ballPos.x - paddlePos.x, ballPos.y - paddlePos.y) < 0.36) {
+              playerHit(Math.max(st.peakSwingSpeed, swingVel.length(), 0.75));
+            }
+          }
+          if (ballPos.z > 2.25 || ballPos.z < -2.35 || Math.abs(ballPos.x) > 1.65 || ballPos.y < 0.06) {
+            if (st.lastHit === "me") award(st.bounceAi >= 1 ? "me" : "ai", st.bounceAi >= 1 ? "상대 리턴 실패" : "아웃");
+            else award(st.bounceMe >= 1 ? "ai" : "me", st.bounceMe >= 1 ? "리턴 실패" : "상대 아웃");
+            break;
+          }
+        }
+      }
+    }
   }
 
-  if (state.running) {
-    if (serveTimer > 0) { serveTimer -= dt; if (serveTimer <= 0) startServe(); }
-    else if (serveWait) {
-      holdServeBall(now); serveWaitT += dt;
-      if (serveWaitT > 5.5) playerServe();
-      else if (serveWaitT > 0.3 && Math.hypot(ballPos.x - paddlePos.x, ballPos.y - paddlePos.y) < 0.48 && swingVel.length() > 0.45) playerServe();
-    } else if (ballLive) stepBall(dt);
-  }
+  camPos.x = THREE.MathUtils.damp(camPos.x, camTargetPos.x, 9, dt);
+  camPos.y = THREE.MathUtils.damp(camPos.y, camTargetPos.y, 9, dt);
+  camPos.z = THREE.MathUtils.damp(camPos.z, camTargetPos.z, 9, dt);
+  camLook.x = THREE.MathUtils.damp(camLook.x, camTargetLook.x, 10, dt);
+  camLook.y = THREE.MathUtils.damp(camLook.y, camTargetLook.y, 10, dt);
+  camLook.z = THREE.MathUtils.damp(camLook.z, camTargetLook.z, 10, dt);
+  camera.position.copy(camPos); camera.lookAt(camLook);
+
+  dragon.update(dt, ballPos, ballVel, paddlePos);
 
   playerPaddle.position.copy(paddlePos);
-  const tilt = clamp(-swingVel.x * 0.16, -0.55, 0.55);
+  const tilt = clamp(-swingVel.x * 0.16, -0.58, 0.58);
   playerPaddle.rotation.set(-0.28, tilt * 0.5, tilt);
-  aiPaddle.position.copy(aiPos);
-  aiPaddle.rotation.set(0.28, 0, 0);
+  if (st.ultArmed || st.cutsceneTimer > 0) {
+    ultAuraMat.opacity = 0.72 + Math.sin(now / 90) * 0.22;
+    ultAuraMesh.scale.setScalar(1.06 + Math.sin(now / 110) * 0.06);
+  } else if (st.ultReady) {
+    ultAuraMat.opacity = 0.35 + Math.sin(now / 220) * 0.15; ultAuraMesh.scale.setScalar(1);
+  } else ultAuraMat.opacity = 0;
 
-  const visible = ballLive || serveWait;
-  ballMesh.visible = visible;
-  ballMesh.position.copy(ballPos);
-
-  const over = Math.abs(ballPos.x) <= TABLE.w / 2 && Math.abs(ballPos.z) <= TABLE.l / 2;
-  const gY = over ? TABLE.top + 0.003 : 0.005;
-  const hAbove = Math.max(0, ballPos.y - gY);
-  ballShadow.visible = visible;
-  ballShadow.position.set(ballPos.x, gY, ballPos.z);
+  aiPaddle.position.copy(aiPos); aiPaddle.rotation.set(0.28, 0, 0);
+  const ballVis = st.ballLive || st.serveWait || st.cutsceneTimer > 0;
+  ballMesh.visible = ballVis; ballMesh.position.copy(ballPos);
+  const overTbl = Math.abs(ballPos.x) <= TABLE.w / 2 && Math.abs(ballPos.z) <= TABLE.l / 2;
+  ballShadow.visible = ballVis && overTbl;
+  const hAbove = Math.max(0, ballPos.y - (TABLE.top + 0.003));
+  ballShadow.position.set(ballPos.x, TABLE.top + 0.003, ballPos.z);
   ballShadow.scale.setScalar(clamp(1.1 - hAbove * 0.45, 0.35, 1.1));
-  ballShadow.material.opacity = clamp(0.42 - hAbove * 0.25, 0.08, 0.42);
+  ballShadowMat.opacity = clamp(0.42 - hAbove * 0.25, 0.08, 0.42);
 
-  if (bounceRingLife > 0) {
-    bounceRingLife = Math.max(0, bounceRingLife - dt * 3.2);
-    bounceRing.scale.setScalar(1 + (1 - bounceRingLife) * 1.4);
-    bounceRing.material.opacity = bounceRingLife * 0.65;
-  } else bounceRing.material.opacity = 0;
+  if (st.bounceRingLife > 0) {
+    st.bounceRingLife = Math.max(0, st.bounceRingLife - dt * 3.2);
+    bounceRing.scale.setScalar(1 + (1 - st.bounceRingLife) * 1.4);
+    bounceRingMat.opacity = st.bounceRingLife * 0.65;
+  } else bounceRingMat.opacity = 0;
 
-  if (hasCamera) drawOverlay();
-
-  if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) elMsg.classList.remove('on'); }
-
-  if (now - lastMetaAt > 250) {
-    lastMetaAt = now;
-    const parts = [state.server === 'me' ? '내 서브' : '상대 서브', `랠리 ${state.rally}`, `최고 ${state.best}`];
-    if (hasCamera) parts.push(`${picked ? picked.name : '대기 중'} (${poseDelegate}/${handDelegate})`, `${rateHz}Hz`);
-    elMeta.textContent = parts.join(' · ');
+  if (st.showOverlay && overlayCtx && st.hasCamera) {
+    const r = dom.overlay.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tw = Math.round(r.width * dpr), th = Math.round(r.height * dpr);
+    if (dom.overlay.width !== tw || dom.overlay.height !== th) { dom.overlay.width = tw; dom.overlay.height = th; }
+    overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    vision.drawOverlay(overlayCtx, dom.video, r.width, r.height);
   }
-
+  if (st.bannerTimer > 0) { st.bannerTimer -= dt; if (st.bannerTimer <= 0 && !st.winner) { st.bannerText = ""; syncUI(); } }
+  if (now - lastDiagEmit > 250) { lastDiagEmit = now; if (st.started) syncUI(); }
   renderer.render(scene, camera);
 }
-requestAnimationFrame(tick);
+tick();
+
+function handlePointerMove(x, y) {
+  if (!st.started || performance.now() - st.handSeenAt < 320) return;
+  const nx = x / Math.max(window.innerWidth, 1), ny = y / Math.max(window.innerHeight, 1);
+  const p = screenToWorld(nx, ny);
+  if (!p) return;
+  handTarget.set(clamp(p.x, -1.32, 1.32), clamp(p.y, 0.78, 1.82), PLAYER_Z + clamp((ny - 0.5) * 0.32, -0.22, 0.14));
+}
+addEventListener("pointermove", (e) => {
+  if (dom.previewBox.contains(e.target)) return;
+  handlePointerMove(e.clientX, e.clientY);
+});
+addEventListener("pointerdown", (e) => {
+  if (!st.started) return;
+  if (e.target.closest && e.target.closest("button, input, label")) return;
+  if (dom.previewBox.contains(e.target)) return;
+  sound.unlock(); handlePointerMove(e.clientX, e.clientY);
+  if (st.running && st.serveWait) playerServe();
+});
+addEventListener("keydown", (e) => {
+  if (e.code === "Space" && st.ultReady && !st.ultArmed && st.running) {
+    st.ultArmed = true; setBanner("궁극기 장전! 공을 치거나 서브하세요", "ult", 1800);
+  }
+});
+
+let dockOpen = true;
+dom.toggleDock.onclick = () => {
+  dockOpen = !dockOpen;
+  dom.dockPanel.style.display = dockOpen ? "flex" : "none";
+  dom.toggleDock.textContent = dockOpen ? "메뉴 접기" : "조작 메뉴";
+};
+dom.ultArmBtn.onclick = () => {
+  if (st.ultReady && !st.ultArmed && st.running) { st.ultArmed = true; setBanner("궁극기 장전! 공을 치거나 서브하세요", "ult", 1800); }
+};
+dom.handRightBtn.onclick = () => {
+  st.handMode = "right";
+  dom.handRightBtn.classList.add("active"); dom.handLeftBtn.classList.remove("active");
+};
+dom.handLeftBtn.onclick = () => {
+  st.handMode = "left";
+  dom.handLeftBtn.classList.add("active"); dom.handRightBtn.classList.remove("active");
+};
+dom.sensRange.oninput = (e) => {
+  st.sensitivity = clamp(Number(e.target.value), 1.5, 4.0);
+  dom.sensVal.textContent = st.sensitivity.toFixed(1);
+};
+dom.overlayBtn.onclick = () => {
+  st.showOverlay = !st.showOverlay;
+  dom.overlayBtn.classList.toggle("active", st.showOverlay);
+  if (!st.showOverlay && overlayCtx) overlayCtx.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+};
+let isMuted = false;
+dom.muteBtn.onclick = () => {
+  isMuted = !isMuted; sound.setMuted(isMuted);
+  dom.muteBtn.textContent = isMuted ? "음소거" : "효과음";
+};
+dom.resetBtn.onclick = startMatch;
+dom.rematchBtn.onclick = startMatch;
+
+dom.btnCamera.onclick = async () => {
+  sound.unlock();
+  dom.startError.style.display = "none";
+  dom.btnCamera.disabled = dom.btnPointer.disabled = true;
+  dom.btnCamera.textContent = "카메라 켜는 중…";
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("이 브라우저에서는 카메라 API를 사용할 수 없습니다.");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }
+    });
+    dom.video.setAttribute("playsinline", "");
+    dom.video.muted = true;
+    dom.video.srcObject = stream;
+    await dom.video.play();
+    const syncAspect = () => {
+      if (dom.video.videoWidth && dom.video.videoHeight) dom.previewBox.style.aspectRatio = String(dom.video.videoWidth / dom.video.videoHeight);
+    };
+    syncAspect();
+    dom.video.addEventListener("loadedmetadata", syncAspect, { once: true });
+    st.hasCamera = true;
+  } catch (err) {
+    dom.startError.style.display = "block";
+    dom.startError.textContent = err?.message || "카메라 권한이 거부되었거나 장치를 찾을 수 없습니다.";
+    dom.btnCamera.disabled = dom.btnPointer.disabled = false;
+    dom.btnCamera.textContent = "카메라로 시작하기";
+    return;
+  }
+
+  dom.btnCamera.textContent = "한 손 인식 준비 중…";
+  try {
+    await vision.init();
+  } catch (err) {
+    dom.diagErr.style.display = "block";
+    dom.diagErr.textContent = "인식 모델 로드 실패 (" + (err?.message || err) + ") · 마우스/터치로 플레이 가능";
+  }
+
+  st.started = true;
+  dom.startScreen.style.display = "none";
+  dom.hud.style.display = "flex";
+  dom.dock.style.display = "flex";
+  dom.handControls.style.display = "flex";
+  dom.previewBox.style.opacity = "1";
+  dom.previewBox.style.pointerEvents = "auto";
+  startMatch();
+};
+
+dom.btnPointer.onclick = () => {
+  sound.unlock();
+  st.hasCamera = false; st.started = true;
+  dom.startScreen.style.display = "none";
+  dom.hud.style.display = "flex";
+  dom.dock.style.display = "flex";
+  dom.handControls.style.display = "none";
+  startMatch();
+};
 </script>
 </body>
 </html>
